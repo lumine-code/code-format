@@ -67,6 +67,44 @@ describe("code-format", () => {
     return provider;
   }
 
+  for (const reason of ["command", "save"]) {
+    it(`keeps the reading position when a complete format plan is applied by ${reason}`, async () => {
+      const source = Array.from({ length: 240 }, (_, row) => `row ${row}`).join("\n");
+      const text = `${source}!`;
+      editor.setText(source);
+      addProvider("consumeCodeFormatFile", {
+        formatEntireFile: (_, { isCurrent }) => ({
+          text,
+          edits: editor.getBuffer().getChangesToText(text),
+          isCurrent,
+        }),
+      });
+      const element = editor.getElement();
+      element.style.height = "300px";
+      element.setUpdatedSynchronously(false);
+      editor.setCursorBufferPosition([0, 0], { autoscroll: false });
+      const component = element.getComponent();
+      component.updateSync();
+      const row = editor.screenPositionForBufferPosition([96, 0]).row;
+      const scrollTop = component.pixelPositionAfterBlocksForRow(row) + 2.5;
+      element.setScrollTop(scrollTop);
+      component.updateSync();
+      expect(element.getScrollTop()).toBe(scrollTop);
+
+      if (reason === "save") {
+        lumine.config.set("code-format.formatOnSave", true, { scopeSelector: `.${scopeName()}` });
+        await editor.save();
+      } else {
+        await dispatch("code-format:format-code");
+      }
+      component.updateSync();
+
+      expect(editor.getText()).toBe(text);
+      expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+      expect(element.getScrollTop()).toBe(scrollTop);
+    });
+  }
+
   describe("activation", () => {
     it("watches editors that are already open when the package activates", async () => {
       // observeTextEditors fires synchronously for the existing editor while
