@@ -1,11 +1,11 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createRequire } = require("node:module");
 const { CompositeDisposable } = require("lumine");
+const currentPackageRequire = require("./helpers/current-package-require");
 
 describe("code-format observed file opening gestures", () => {
-  let list, host, model, chooser, external, scratch, selectedPath, rootPath, items, leases;
+  let list, host, model, external, scratch, selectedPath, rootPath, items, leases;
 
   beforeEach(async () => {
     jasmine.useRealClock();
@@ -19,9 +19,7 @@ describe("code-format observed file opening gestures", () => {
     for (const filePath of [firstPath, selectedPath, rootPath])
       fs.writeFileSync(filePath, "observed source\n");
     const pack = await lumine.packages.activatePackage("code-format");
-    const currentRequire = createRequire(path.join(pack.path, "package.json"));
-    const ObservedList = currentRequire("./lib/observed-list");
-    list = new ObservedList(lumine.workspace.getMainWindow());
+    const ObservedList = currentPackageRequire(pack)("./lib/observed-list");
     items = [firstPath, selectedPath].map((filePath) => ({
       filePath,
       displayPath: path.basename(filePath),
@@ -29,16 +27,16 @@ describe("code-format observed file opening gestures", () => {
       rootDisplayPath: path.basename(rootPath),
       outputDisplayPath: "output.pdf",
     }));
-    spyOn(list, "buildItems").and.callFake(() => items);
-    chooser = (await lumine.packages.activatePackage("launcher")).mainModule;
+    spyOn(ObservedList.prototype, "buildItems").and.callFake(() => items);
     external = (await lumine.packages.activatePackage("open-external")).mainModule;
     spyOn(lumine.shell, "openPath").and.resolveTo("");
     spyOn(lumine.shell, "showItemInFolder").and.resolveTo();
     spyOn(lumine.application, "openWindow").and.resolveTo();
     leases = new CompositeDisposable();
+    await pack.mainModule.showObserved(lumine.workspace.getMainWindow());
+    list = pack.mainModule.observedList;
     host = list.selectListHost;
     model = list.selectList;
-    await host.show();
     await model.selectItemById(items[0].filePath);
   });
 
@@ -71,6 +69,19 @@ describe("code-format observed file opening gestures", () => {
   function rowFor(filePath) {
     const index = model.getDisplayedItems().findIndex((item) => item.filePath === filePath);
     return model.getElement().querySelectorAll('[role="option"]')[index];
+  }
+
+  function launcherService() {
+    return {
+      open: jasmine.createSpy("Launcher open").and.resolveTo(),
+      create: jasmine.createSpy("Launcher create").and.resolveTo(),
+    };
+  }
+
+  function provideLauncher(service) {
+    const lease = lumine.packages.serviceHub.provide("launcher", "1.0.0", service);
+    leases.add(lease);
+    return lease;
   }
 
   it("selects the next filtered row when a refresh removes the selected file", async () => {
@@ -141,6 +152,7 @@ describe("code-format observed file opening gestures", () => {
   }
 
   it("pushes Launcher for the clicked source file instead of its compile root", async () => {
+    const chooser = (await lumine.packages.activatePackage("launcher")).mainModule;
     const result = await click({ altKey: true });
     expect(result.status).toBe("success");
     expect(result.command).toBe("code-format:open");
@@ -148,6 +160,7 @@ describe("code-format observed file opening gestures", () => {
     expect(child.context.path).toBe(selectedPath);
     expect(child.context.path).not.toBe(rootPath);
     expect(child.context.window).toBe(host.window);
+    expect(child.context.pane).toBe(host.window.getEditorContainer().getActivePane());
     expect(child.host.isVisible()).toBe(true);
     expect(host.isVisible()).toBe(false);
     expect(lumine.workspace.getModalTrail()).toEqual(["Observed Files", "Open"]);
@@ -158,6 +171,10 @@ describe("code-format observed file opening gestures", () => {
   });
 
   it("opens the selected observed file through Alt-Enter", async () => {
+    const service = launcherService();
+    provideLauncher(service);
+    const pane = host.window.getEditorContainer().getActivePane();
+    const trail = lumine.workspace.getModalTrail();
     await model.selectItemById(selectedPath);
     const finished = nextAction();
     const event = new KeyboardEvent("keydown", {
@@ -170,8 +187,49 @@ describe("code-format observed file opening gestures", () => {
     Object.defineProperty(event, "target", { value: model.getQueryEditor().getElement() });
     lumine.keymaps.handleKeyboardEvent(event);
     const result = await finished;
+    expect(result.status).toBe("success");
     expect(result.command).toBe("code-format:open");
-    expect(chooser.pickers.get(host.window).context.path).toBe(selectedPath);
+    expect(service.open).toHaveBeenCalledOnceWith({ path: selectedPath, pane });
+    expect(host.isVisible()).toBe(true);
+    expect(lumine.workspace.getModalTrail()).toEqual(trail);
+  });
+
+  it("reports an unavailable Launcher in the observed list without activating it", async () => {
+    expect(lumine.packages.isPackageActive("launcher")).toBe(false);
+
+    const result = await click({ altKey: true });
+
+    expect(result.status).toBe("error");
+    expect(model.getStatus()).toEqual({
+      type: "error",
+      message: "The Launcher package is not available.",
+    });
+    expect(host.isVisible()).toBe(true);
+    expect(lumine.packages.isPackageActive("launcher")).toBe(false);
+  });
+
+  it("uses the latest live Launcher edge and releases duplicate deliveries independently", async () => {
+    const original = launcherService();
+    const replacement = launcherService();
+    const first = provideLauncher(original);
+    const second = provideLauncher(original);
+    const latest = provideLauncher(replacement);
+    const options = { path: selectedPath, pane: host.window.getEditorContainer().getActivePane() };
+
+    first.dispose();
+    await click({ altKey: true });
+    expect(replacement.open).toHaveBeenCalledOnceWith(options);
+    expect(original.open).not.toHaveBeenCalled();
+
+    latest.dispose();
+    await click({ altKey: true });
+    expect(original.open).toHaveBeenCalledOnceWith(options);
+
+    second.dispose();
+    const result = await click({ altKey: true });
+    expect(result.status).toBe("error");
+    expect(original.open).toHaveBeenCalledTimes(1);
+    expect(replacement.open).toHaveBeenCalledTimes(1);
   });
 
   for (const pending of [false, true])
@@ -210,6 +268,8 @@ describe("code-format observed file opening gestures", () => {
   });
 
   it("removes row modifier handlers when filtering retires the row", async () => {
+    const service = launcherService();
+    provideLauncher(service);
     const retired = rowFor(selectedPath);
     await model.setQuery("first");
     const event = new MouseEvent("click", {
@@ -221,7 +281,7 @@ describe("code-format observed file opening gestures", () => {
     retired.querySelector(".primary-line").dispatchEvent(event);
     await flushMicrotasks();
     expect(event.defaultPrevented).toBe(false);
-    expect(chooser.pickers.size).toBe(0);
+    expect(service.open).not.toHaveBeenCalled();
   });
 
   it("binds the standard local Enter variants and advertises no F12 aliases", () => {
@@ -248,6 +308,8 @@ describe("code-format observed file opening gestures", () => {
     it(
       "uses " + (ctrlKey ? "Ctrl-Shift-click" : "Shift-click") + " only to select the clicked row",
       async () => {
+        const service = launcherService();
+        provideLauncher(service);
         const open = spyOn(lumine.workspace, "open").and.callThrough();
         const actions = jasmine.createSpy("finished action");
         const lease = model.onDidFinishAction(actions);
@@ -266,7 +328,7 @@ describe("code-format observed file opening gestures", () => {
         expect(actions).not.toHaveBeenCalled();
         expect(host.isVisible()).toBe(true);
         expect(lumine.application.openWindow).not.toHaveBeenCalled();
-        expect(chooser.pickers.size).toBe(0);
+        expect(service.open).not.toHaveBeenCalled();
         expect(open).not.toHaveBeenCalled();
         expect(lumine.shell.openPath).not.toHaveBeenCalled();
         expect(lumine.shell.showItemInFolder).not.toHaveBeenCalled();

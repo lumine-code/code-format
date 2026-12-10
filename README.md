@@ -90,6 +90,7 @@ Restyle the save-status tiles from your `styles.css`:
 - [`code-format.file`](docs/code-format.file.md): consumed to format whole buffers.
 - [`code-format.on-type`](docs/code-format.on-type.md): consumed to format around the cursor while typing.
 - [`code-format.on-save`](docs/code-format.on-save.md): consumed for provider-specific save operations.
+- `launcher`: consumed to choose how and where to open an observed file from its list.
 - `status-bar`: consumed to show save status and the observed-file counter.
 - `background-tips.provider`: provided to teach the formatting command.
 
