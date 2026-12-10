@@ -52,6 +52,11 @@
     }
   },
   "consumedServices": {
+    "bracket-matcher": {
+      "versions": {
+        "^1.0.0": "consumeBracketMatcher"
+      }
+    },
     "code-format.range": {
       "versions": {
         "^1.0.0": "consumeCodeFormatRange"

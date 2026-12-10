@@ -61,7 +61,7 @@ module.exports = {
 
 ## Behavior
 
-The trigger is the last character of an insertion. A recognized bracket pair uses its closing character. Deletions, replacements and ordinary pastes do not trigger this service. The setting is opt-in and read per language.
+The trigger is the last character of a single-character insertion or the closing character of an automatic pair. Pair recognition uses the most recently connected `bracket-matcher` service with `isAutomaticPairInsertion`. Deletions, replacements and ordinary multi-character pastes do not trigger this service. The setting is opt-in and read per language.
 
 Return `null` or `undefined` for a trigger you do not serve, allowing another provider to try. An array, including `[]`, handles the request. Typing or moving the selection while a provider works invalidates the answer. On-type results are edit arrays, not complete formatting plans.
 

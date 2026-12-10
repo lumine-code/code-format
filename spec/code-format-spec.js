@@ -301,5 +301,48 @@ describe("code-format", () => {
       await until(() => typeEditor.getText() === "A", "on-type edits applied");
       expect(receivedCharacter).toBe("a");
     });
+
+    it("uses a substitute pair classifier only while its service is connected", async () => {
+      lumine.config.set("code-format.formatOnType", true, { scopeSelector: `.${scopeName()}` });
+      const buffer = editor.getBuffer();
+      const classify = jasmine
+        .createSpy("pair classifier")
+        .and.callFake((source, change) => source === buffer && change.newText === "⟦⟧");
+      const lease = lumine.packages.serviceHub.provide("bracket-matcher", "1.0.0", {
+        isAutomaticPairInsertion: classify,
+      });
+      disposables.push(lease);
+      const formatAtPosition = jasmine.createSpy("formatAtPosition").and.returnValue([]);
+      addProvider("consumeCodeFormatOnType", { formatAtPosition });
+
+      async function insertAndSettle(text) {
+        const stopped = new Promise((resolve) => {
+          const subscription = buffer.onDidStopChanging(() => {
+            subscription.dispose();
+            resolve();
+          });
+        });
+        await editor.insertText(text);
+        await stopped;
+      }
+
+      await insertAndSettle("abc");
+      expect(classify).toHaveBeenCalledTimes(1);
+      expect(formatAtPosition).not.toHaveBeenCalled();
+
+      await insertAndSettle("⟦⟧");
+      expect(classify).toHaveBeenCalledTimes(2);
+      expect(formatAtPosition).toHaveBeenCalledTimes(1);
+      expect(formatAtPosition.calls.mostRecent().args[2]).toBe("⟧");
+
+      lease.dispose();
+      await insertAndSettle("⟦⟧");
+      expect(classify).toHaveBeenCalledTimes(2);
+      expect(formatAtPosition).toHaveBeenCalledTimes(1);
+
+      await insertAndSettle(";");
+      expect(formatAtPosition).toHaveBeenCalledTimes(2);
+      expect(formatAtPosition.calls.mostRecent().args[2]).toBe(";");
+    });
   });
 });
