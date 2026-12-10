@@ -250,17 +250,70 @@ describe("code-format observed file opening gestures", () => {
     [{ altKey: true, shiftKey: true }, "showInFolder", "show-in-folder"],
   ])
     it("runs " + command + " exactly once for the clicked source file", async () => {
+      const workspaceOpen = spyOn(lumine.workspace, "open");
       const action = spyOn(external, method).and.resolveTo("");
       const result = await click(modifiers);
       expect(result.status).toBe("success");
       expect(result.command).toBe("code-format:" + command);
       expect(action).toHaveBeenCalledOnceWith(selectedPath);
+      expect(workspaceOpen).not.toHaveBeenCalled();
       expect(lumine.workspace.getPaneItems()).toEqual([]);
       expect(lumine.application.openWindow).not.toHaveBeenCalled();
     });
 
+  it("uses the latest live Open External edge and releases duplicate deliveries independently", async () => {
+    await lumine.packages.deactivatePackage("open-external");
+    const workspaceOpen = spyOn(lumine.workspace, "open");
+    const original = {
+      openExternal: jasmine.createSpy("open externally").and.resolveTo(""),
+      showInFolder: jasmine.createSpy("show in folder").and.resolveTo(""),
+    };
+    const replacement = {
+      openExternal: jasmine.createSpy("replacement open externally").and.resolveTo(""),
+      showInFolder: jasmine.createSpy("replacement show in folder").and.resolveTo(""),
+    };
+    const hub = lumine.packages.serviceHub;
+    const first = hub.provide("open-external", "1.0.0", original);
+    const second = hub.provide("open-external", "1.0.0", original);
+    const latest = hub.provide("open-external", "1.0.0", replacement);
+    leases.add(first, second, latest);
+
+    first.dispose();
+    expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
+    expect(replacement.openExternal).toHaveBeenCalledOnceWith(selectedPath);
+    expect(original.openExternal).not.toHaveBeenCalled();
+
+    latest.dispose();
+    await list.show();
+    expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
+    expect(original.showInFolder).toHaveBeenCalledOnceWith(selectedPath);
+    expect(replacement.showInFolder).not.toHaveBeenCalled();
+
+    second.dispose();
+    await list.show();
+    expect((await click({ ctrlKey: true, altKey: true })).status).toBe("error");
+    expect(model.getStatus()).toEqual({
+      type: "error",
+      message: "The Open External service is not available.",
+    });
+    expect(host.isVisible()).toBe(true);
+    expect(lumine.packages.isPackageActive("open-external")).toBe(false);
+    expect(workspaceOpen).not.toHaveBeenCalled();
+    expect(lumine.shell.openPath).not.toHaveBeenCalled();
+    expect(lumine.shell.showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  it("lets Open External fall back to the system when a handler declines", async () => {
+    const openExternal = jasmine.createSpy("declining handler").and.resolveTo(undefined);
+    leases.add(external.registerHandler({ priority: 1, openExternal }));
+
+    expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
+    expect(openExternal).toHaveBeenCalledOnceWith(selectedPath);
+    expect(lumine.shell.openPath).toHaveBeenCalledOnceWith(selectedPath);
+  });
+
   it("retains native error state and the picker when a system action fails", async () => {
-    spyOn(external, "showInFolder").and.rejectWith(new Error("Reveal failed"));
+    lumine.shell.showItemInFolder.and.rejectWith(new Error("Reveal failed"));
     const result = await click({ altKey: true, shiftKey: true });
     expect(result.status).toBe("error");
     expect(model.getStatus()).toEqual({ type: "error", message: "Reveal failed" });
