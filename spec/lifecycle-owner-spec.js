@@ -243,7 +243,7 @@ describe("Code Format runtime ownership", () => {
     });
   }
 
-  it("does not register buffer hooks from a copied retired editor observer", async () => {
+  it("does not register buffer hooks from a copied retired workspace observer", async () => {
     editor.destroy();
     await lumine.packages.deactivatePackage("code-format");
     let manager, onWillSave;
@@ -257,7 +257,6 @@ describe("Code Format runtime ownership", () => {
     main = (await lumine.packages.activatePackage("code-format")).mainModule;
     manager = main.manager;
     editor = await lumine.workspace.open();
-    expect(manager.watchedBuffers.size).toBe(0);
     expect(onWillSave).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { Range } = require("lumine");
+const { Range, TextBuffer } = require("lumine");
 
 function deferred() {
   let resolve;
@@ -137,6 +137,8 @@ describe("format executor ownership and arbitration", () => {
     const detached = lumine.workspace.buildTextEditor();
     detached.setGrammar(editor.getGrammar());
     detached.setText("detached source\n");
+    const watchSave = spyOn(detached.getBuffer(), "onWillSave").and.callThrough();
+    const watchTyping = spyOn(detached.getBuffer(), "onDidStopChanging").and.callThrough();
     const held = deferred();
     let request;
     const format = jasmine.createSpy("format").and.callFake((_editor, current) => {
@@ -164,6 +166,8 @@ describe("format executor ownership and arbitration", () => {
       held.resolve([]);
       expect(await pending).toBeNull();
       expect(detached.getText()).toBe("detached source\n");
+      expect(watchSave).not.toHaveBeenCalled();
+      expect(watchTyping).not.toHaveBeenCalled();
     } finally {
       held.resolve([]);
       detached.destroy();
@@ -278,15 +282,85 @@ describe("format executor ownership and arbitration", () => {
     expect(fs.readFileSync(filePath, "utf8")).toBe(source);
   });
 
-  it("registers only one save hook for editors sharing a buffer", async () => {
+  it("runs one save and type formatter through the active split without scanning editors", async () => {
     const other = editor.copy();
-    lumine.workspace.getActivePane().splitRight({ items: [other] });
+    const pane = lumine.workspace.getActivePane().splitRight({ items: [other] });
+    pane.activateItem(other, { activatePane: true });
+    expect(lumine.workspace.getActiveTextEditor()).toBe(other);
     expect(other.getBuffer()).toBe(editor.getBuffer());
-    const formatter = jasmine.createSpy("formatter").and.returnValue([]);
+    const onSave = jasmine.createSpy("on-save formatter").and.returnValue([]);
+    const onType = jasmine.createSpy("on-type formatter").and.returnValue([]);
+    register("consumeCodeFormatOnSave", { formatOnSave: onSave });
+    register("consumeCodeFormatOnType", { formatAtPosition: onType });
+    lumine.config.set("code-format.formatOnSave", true);
+    lumine.config.set("code-format.formatOnType", true);
+
+    const scan = spyOn(lumine.workspace, "getTextEditors").and.callThrough();
+    await editor.save();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.calls.argsFor(0)[0]).toBe(other);
+    expect(onSave.calls.argsFor(0)[1].reason).toBe("save");
+    other.setCursorBufferPosition([0, 5]);
+    other.insertText("x");
+    await until(() => onType.calls.any());
+    expect(onType).toHaveBeenCalledTimes(1);
+    const [target, position, character, request] = onType.calls.argsFor(0);
+    expect(target).toBe(other);
+    expect(position.serialize()).toEqual([0, 6]);
+    expect(character).toBe("x");
+    expect(request.reason).toBe("type");
+    expect(scan).not.toHaveBeenCalled();
+
+    pane.activateItem(lumine.workspace.buildTextEditor(), { activatePane: true });
+    scan.calls.reset();
+    onSave.calls.reset();
+    await other.save();
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave.calls.argsFor(0)[0]).toBe(editor);
+    expect(onSave.calls.argsFor(0)[1].reason).toBe("save");
+    expect(scan).not.toHaveBeenCalled();
+  });
+
+  it("releases automatic hooks when a retained buffer loses its last editor and reattaches once", async () => {
+    const buffer = new TextBuffer({
+      text: "retained\n",
+      filePath: path.join(tempDir, "retained.txt"),
+    });
+    buffer.retain();
+    const watchSave = spyOn(buffer, "onWillSave").and.callThrough();
+    const formatter = jasmine.createSpy("on-save formatter").and.returnValue([]);
     register("consumeCodeFormatOnSave", { formatOnSave: formatter });
     lumine.config.set("code-format.formatOnSave", true);
-    await other.save();
-    expect(formatter).toHaveBeenCalledTimes(1);
+    const pane = lumine.workspace.getActivePane();
+    const attach = () => {
+      const view = lumine.workspace.buildTextEditor({ buffer });
+      view.setGrammar(editor.getGrammar());
+      pane.activateItem(view);
+      return view;
+    };
+    let first, second;
+    try {
+      first = attach();
+      expect(watchSave).toHaveBeenCalledTimes(1);
+      const releaseSave = spyOn(watchSave.calls.first().returnValue, "dispose").and.callThrough();
+
+      first.destroy();
+      expect(buffer.isDestroyed()).toBeFalse();
+      expect(releaseSave).toHaveBeenCalledTimes(1);
+      await buffer.save();
+      expect(formatter).not.toHaveBeenCalled();
+
+      second = attach();
+      expect(watchSave).toHaveBeenCalledTimes(2);
+      await second.save();
+      expect(formatter).toHaveBeenCalledTimes(1);
+      expect(formatter.calls.argsFor(0)[0]).toBe(second);
+      expect(formatter.calls.argsFor(0)[1].reason).toBe("save");
+    } finally {
+      first?.destroy();
+      second?.destroy();
+      buffer.release();
+    }
   });
 
   it("does not recursively format its own single-character insertion but formats later typing", async () => {
@@ -336,6 +410,37 @@ describe("format executor ownership and arbitration", () => {
     completion.resolve(replacement("old operation\n"));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(editor.getText()).toBe("new operation\n");
+  });
+
+  it("keeps a formatter started during cancellation as the new owner", async () => {
+    const held = deferred();
+    let firstRequest, reentrant;
+    const manager = main.manager;
+    const format = jasmine.createSpy("file formatter").and.callFake((_editor, request) => {
+      if (firstRequest) return replacement("reentrant request\n");
+      firstRequest = request;
+      request.signal.addEventListener(
+        "abort",
+        () => {
+          reentrant = manager.formatEditor(editor);
+        },
+        { once: true },
+      );
+      return held.promise;
+    });
+    register("consumeCodeFormatFile", { formatEntireFile: format });
+    try {
+      const first = manager.formatEditor(editor);
+      await until(() => !!firstRequest);
+      const second = manager.formatEditor(editor);
+      expect(await second).toBeNull();
+      expect(await first).toBeNull();
+      expect(await reentrant).toBeTrue();
+      expect(format).toHaveBeenCalledTimes(2);
+      expect(editor.getText()).toBe("reentrant request\n");
+    } finally {
+      held.resolve(replacement("stale request\n"));
+    }
   });
 
   it("does not report a missing formatter when typing cancels a command", async () => {
