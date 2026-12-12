@@ -428,6 +428,40 @@ describe("format executor ownership and arbitration", () => {
     expect(editor.getBuffer().undo()).toBe(false);
   });
 
+  it("shares frozen request ranges across providers while isolating mutable range arguments", async () => {
+    const supplied = new Range([0, 0], [0, 3]);
+    let captured;
+    register("consumeCodeFormatRange", {
+      priority: 2,
+      formatCode(_editor, range, request) {
+        captured = request.ranges;
+        expect(Object.isFrozen(captured)).toBeTrue();
+        expect(Object.isFrozen(captured[0])).toBeTrue();
+        expect(Object.isFrozen(captured[0].start)).toBeTrue();
+        expect(Object.isFrozen(captured[0].end)).toBeTrue();
+        range.end.column = 8;
+        return null;
+      },
+    });
+    register("consumeCodeFormatRange", {
+      priority: 1,
+      formatCode(_editor, range, request) {
+        expect(request.ranges).toBe(captured);
+        expect(range).toEqual(new Range([0, 0], [0, 3]));
+        return [{ oldRange: range, newText: "AAA" }];
+      },
+    });
+
+    const pending = main.manager.formatEditor(editor, { range: supplied });
+    supplied.end.column = 7;
+    expect(await pending).toBeTrue();
+    expect(supplied.end.column).toBe(7);
+    expect(editor.getText()).toBe("AAA bbb ccc\n");
+    editor.undo();
+    expect(editor.getText()).toBe("aaa bbb ccc\n");
+    expect(editor.getBuffer().undo()).toBeFalse();
+  });
+
   it("applies one batch of range edits in one undo step", async () => {
     editor.setSelectedBufferRanges([new Range([0, 0], [0, 3]), new Range([0, 8], [0, 11])]);
     const formatCode = jasmine.createSpy("single-range");

@@ -35,7 +35,9 @@ describe("Code Format command availability", () => {
     expect(state()).toEqual({ type: "checkbox", checked: false });
   });
   it("uses provider metadata without calling its expensive capability probe", () => {
+    const selections = spyOn(editor, "getSelectedBufferRanges").and.callThrough();
     expect(lumine.commands.canDispatch(editor.element, "code-format:format-code")).toBe(false);
+    expect(selections).not.toHaveBeenCalled();
     const canFormat = jasmine.createSpy("expensive capability").and.resolveTo(true);
     provider = main.manager.addFileProvider({ canFormat, formatEntireFile() {} });
     expect(lumine.commands.canDispatch(editor.element, "code-format:format-code")).toBe(true);
@@ -47,5 +49,7 @@ describe("Code Format command availability", () => {
     ]);
     expect(lumine.commands.canDispatch(editor.element, "code-format:format-code")).toBe(false);
     expect(canFormat).not.toHaveBeenCalled();
+    editor.selectAll();
+    expect(lumine.commands.canDispatch(editor.element, "code-format:format-code")).toBe(true);
   });
 });
