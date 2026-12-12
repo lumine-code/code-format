@@ -259,6 +259,44 @@ describe("format executor ownership and arbitration", () => {
     expect(editor.getFileState()).toBe("unmodified");
   });
 
+  it("retires a save decision across a path round trip before any provider runs", async () => {
+    const policy = deferred();
+    main.manager.shouldFormatOnSave = () => policy.promise;
+    const formatter = jasmine.createSpy("save formatter").and.returnValue([]);
+    register("consumeCodeFormatOnSave", { formatOnSave: formatter });
+    const pending = main.manager.formatOnSave(editor);
+    editor.getBuffer().setPath(path.join(tempDir, "other.txt"));
+    editor.getBuffer().setPath(filePath);
+    policy.resolve(true);
+    expect(await pending).toBeNull();
+    expect(formatter).not.toHaveBeenCalled();
+  });
+
+  it("does not apply an earlier save decision to the user's new text", async () => {
+    const policy = deferred();
+    main.manager.shouldFormatOnSave = () => policy.promise;
+    const formatter = jasmine.createSpy("save formatter").and.returnValue(replacement("old\n"));
+    register("consumeCodeFormatOnSave", { formatOnSave: formatter });
+    const pending = main.manager.formatOnSave(editor);
+    editor.setText("my changes\n");
+    policy.resolve(true);
+    expect(await pending).toBeNull();
+    expect(formatter).not.toHaveBeenCalled();
+    expect(editor.getText()).toBe("my changes\n");
+  });
+
+  it("releases a stalled policy within the save deadline", async () => {
+    const policy = deferred();
+    main.manager.shouldFormatOnSave = () => policy.promise;
+    editor.setText("save me\n");
+    const format = spyOn(main.manager, "formatEditor").and.callThrough();
+    await editor.save();
+    expect(fs.readFileSync(filePath, "utf8")).toBe("save me\n");
+    policy.resolve(true);
+    await Promise.resolve();
+    expect(format).not.toHaveBeenCalled();
+  });
+
   it("invalidates an eventual response after the save deadline", async () => {
     const completion = deferred();
     let request;
