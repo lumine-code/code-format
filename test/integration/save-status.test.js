@@ -87,10 +87,7 @@ describe("formatting save status", () => {
       const view = main.statusConnections.get(statusBar).view;
       view.watchEditor(editor);
       view.watchEditor(editor);
-      assert.deepEqual(
-        policy.mock.calls.map((call) => call.arguments),
-        [[editor]],
-      );
+      assert.deepEqual(globalThis.callArgs(policy), [[editor]]);
       assert.equal(grammar.mock.callCount(), 1);
       assert.equal(path.mock.callCount(), 1);
       assert.equal(view.element.textContent, "Format on Save: Off");
@@ -203,10 +200,7 @@ describe("formatting save status", () => {
     assert.equal(dispatch.mock.callCount(), 0);
     assert.equal(observedFiles.isObserved(__filename), true);
     items[0].dispatchEvent(new MouseEvent("mousedown", { button: 1, bubbles: true }));
-    assert.deepEqual(
-      dispatch.mock.calls.map((call) => call.arguments),
-      [[editor.element, "code-format:format-code"]],
-    );
+    assert.deepEqual(globalThis.callArgs(dispatch), [[editor.element, "code-format:format-code"]]);
     assert.deepEqual(
       lumine.contextMenu
         .templateForElement(items[1])

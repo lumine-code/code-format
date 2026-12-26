@@ -38,7 +38,7 @@ describe("Formatting read-only editors", () => {
     },
   ];
 
-  it("preserves a read-only editor when the formatting command is dispatched", async (t) => {
+  it("preserves a read-only editor when the formatting command is dispatched", (t) => {
     provide(async () => edits());
     editor.setReadOnly(true);
     const format = t.mock.method(main.manager, "formatCommand");

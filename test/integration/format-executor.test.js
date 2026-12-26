@@ -13,14 +13,6 @@ function deferred() {
   return { promise, resolve };
 }
 
-async function until(predicate) {
-  const deadline = Date.now() + 5000;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error("Formatter did not start");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 describe("format executor ownership and arbitration", () => {
   let editor, main, registrations, tempDir, filePath;
   beforeEach(async () => {
@@ -160,7 +152,7 @@ describe("format executor ownership and arbitration", () => {
         retired = true;
         return value;
       });
-      await until(() => !!request);
+      await globalThis.conditionPromise(() => !!request, "formatter request", 5000, 10);
       const grammar = detached.getGrammar();
       detached.setGrammar(lumine.grammars.nullGrammar);
       detached.setGrammar(grammar);
@@ -257,16 +249,9 @@ describe("format executor ownership and arbitration", () => {
     const notification = t.mock.method(lumine.notifications, "addError", () => {});
     editor.setText("unformatted user text\n");
     await editor.save();
-    assert.ok(
-      notification.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, [
-          "code-format: failed to format on save",
-          {
-            detail: "Invalid save policy",
-          },
-        ]),
-      ),
-    );
+    globalThis.assertCalledWith(notification, "code-format: failed to format on save", {
+      detail: "Invalid save policy",
+    });
     assert.equal(fs.readFileSync(filePath, "utf8"), "unformatted user text\n");
     assert.equal(editor.getFileState(), "unmodified");
   });
@@ -321,7 +306,7 @@ describe("format executor ownership and arbitration", () => {
     lumine.config.set("code-format.formatOnSave", true);
     const source = editor.getText();
     const saved = editor.save();
-    await until(() => request !== undefined);
+    await globalThis.conditionPromise(() => request !== undefined, "formatter request", 5000, 10);
     await saved;
     assert.equal(request.signal.aborted, true);
     assert.equal(request.isCurrent(), false);
@@ -352,7 +337,12 @@ describe("format executor ownership and arbitration", () => {
     assert.equal(onSave.mock.calls[0].arguments[1].reason, "save");
     other.setCursorBufferPosition([0, 5]);
     other.insertText("x");
-    await until(() => onType.mock.callCount() > 0);
+    await globalThis.conditionPromise(
+      () => onType.mock.callCount() > 0,
+      "formatter request",
+      5000,
+      10,
+    );
     assert.equal(onType.mock.callCount(), 1);
     const [target, position, character, request] = onType.mock.calls[0].arguments;
     assert.equal(target, other);
@@ -427,11 +417,11 @@ describe("format executor ownership and arbitration", () => {
     register("consumeCodeFormatOnType", { formatAtPosition: formatter });
     lumine.config.set("code-format.formatOnType", true);
     typedEditor.insertText("a");
-    await until(() => stopped >= 2);
+    await globalThis.conditionPromise(() => stopped >= 2, "formatter request", 5000, 10);
     assert.equal(formatter.mock.callCount(), 1);
     assert.equal(typedEditor.getText(), "a_");
     typedEditor.insertText("b");
-    await until(() => stopped >= 4);
+    await globalThis.conditionPromise(() => stopped >= 4, "formatter request", 5000, 10);
     assert.equal(formatter.mock.callCount(), 2);
     assert.equal(typedEditor.getText(), "a_b_");
   });
@@ -451,7 +441,7 @@ describe("format executor ownership and arbitration", () => {
       },
     });
     const first = main.manager.formatEditor(editor);
-    await until(() => request !== undefined);
+    await globalThis.conditionPromise(() => request !== undefined, "formatter request", 5000, 10);
     assert.equal(await main.manager.formatEditor(editor), true);
     assert.equal(await first, null);
     assert.equal(request.signal.aborted, true);
@@ -479,7 +469,7 @@ describe("format executor ownership and arbitration", () => {
     register("consumeCodeFormatFile", { formatEntireFile: format });
     try {
       const first = manager.formatEditor(editor);
-      await until(() => !!firstRequest);
+      await globalThis.conditionPromise(() => !!firstRequest, "formatter request", 5000, 10);
       const second = manager.formatEditor(editor);
       assert.equal(await second, null);
       assert.equal(await first, null);
@@ -502,7 +492,7 @@ describe("format executor ownership and arbitration", () => {
     });
     const warning = t.mock.method(lumine.notifications, "addWarning", () => {});
     const pending = main.manager.formatCommand({ target: lumine.views.getView(editor) });
-    await until(() => request !== undefined);
+    await globalThis.conditionPromise(() => request !== undefined, "formatter request", 5000, 10);
     editor.setText("user's newer text\n");
     assert.equal(await pending, null);
     completion.resolve([]);
@@ -531,7 +521,7 @@ describe("format executor ownership and arbitration", () => {
       });
       const edits = replacement("stale edits\n");
       const pending = main.manager.formatEditor(editor, { range: editor.getBuffer().getRange() });
-      await until(() => request !== undefined);
+      await globalThis.conditionPromise(() => request !== undefined, "formatter request", 5000, 10);
       if (change === "source") editor.setText("user's later text\n");
       if (change === "path") editor.getBuffer().setPath(path.join(tempDir, "renamed.txt"));
       if (change === "grammar") {

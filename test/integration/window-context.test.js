@@ -26,16 +26,10 @@ describe("format on save window context", () => {
     const module = lumine.packages.getActivePackage("code-format").mainModule;
     const toggle = t.mock.method(module.policy, "toggle", () => {});
     main.getElement().querySelector(".code-format-save-status").click();
-    assert.deepEqual(
-      toggle.mock.calls.map((call) => call.arguments),
-      [[editor]],
-    );
+    assert.deepEqual(globalThis.callArgs(toggle), [[editor]]);
     toggle.mock.resetCalls();
     extra.getElement().querySelector(".code-format-save-status").click();
-    assert.deepEqual(
-      toggle.mock.calls.map((call) => call.arguments),
-      [[other]],
-    );
+    assert.deepEqual(globalThis.callArgs(toggle), [[other]]);
   });
   it("formats and lists providers for the window selected through its status menu", async (t) => {
     const workspace = lumine.workspace;
@@ -50,10 +44,7 @@ describe("format on save window context", () => {
     const tile = extra.getElement().querySelector(".code-format-save-status");
     assert.equal(lumine.commands.canDispatch(tile, "code-format:format-code"), false);
     await lumine.commands.dispatch(other.element, "code-format:format-code");
-    assert.deepEqual(
-      format.mock.calls.map((call) => call.arguments),
-      [[other]],
-    );
+    assert.deepEqual(globalThis.callArgs(format), [[other]]);
     await lumine.commands.dispatch(other.element, "code-format:list-providers");
     assert.equal(resolve.mock.calls.at(-1).result, other);
   });
@@ -173,10 +164,7 @@ describe("format on save window context", () => {
     provider = main.manager.addFileProvider({ canFormat: () => true, formatEntireFile() {} });
     const format = t.mock.method(main.manager, "formatEditor", async () => true);
     await lumine.commands.dispatch(editor.element, "code-format:format-code");
-    assert.deepEqual(
-      format.mock.calls.map((call) => call.arguments),
-      [[editor]],
-    );
+    assert.deepEqual(globalThis.callArgs(format), [[editor]]);
     workspace.getActivePane().destroyItem(item);
     editor.destroy();
   });

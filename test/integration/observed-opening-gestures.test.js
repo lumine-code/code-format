@@ -192,10 +192,7 @@ describe("code-format observed file opening gestures", () => {
     const result = await finished;
     assert.equal(result.status, "success");
     assert.equal(result.command, "code-format:open");
-    assert.deepEqual(
-      service.open.mock.calls.map((call) => call.arguments),
-      [[{ path: selectedPath, pane }]],
-    );
+    assert.deepEqual(globalThis.callArgs(service.open), [[{ path: selectedPath, pane }]]);
     assert.equal(host.isVisible(), true);
     assert.deepEqual(lumine.workspace.getModalTrail(), trail);
   });
@@ -224,18 +221,12 @@ describe("code-format observed file opening gestures", () => {
 
     first.dispose();
     await click({ altKey: true });
-    assert.deepEqual(
-      replacement.open.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(replacement.open), [[options]]);
     assert.equal(original.open.mock.callCount(), 0);
 
     latest.dispose();
     await click({ altKey: true });
-    assert.deepEqual(
-      original.open.mock.calls.map((call) => call.arguments),
-      [[options]],
-    );
+    assert.deepEqual(globalThis.callArgs(original.open), [[options]]);
 
     second.dispose();
     const result = await click({ altKey: true });
@@ -267,10 +258,7 @@ describe("code-format observed file opening gestures", () => {
       const result = await click(modifiers);
       assert.equal(result.status, "success");
       assert.equal(result.command, "code-format:" + command);
-      assert.deepEqual(
-        action.mock.calls.map((call) => call.arguments),
-        [[selectedPath]],
-      );
+      assert.deepEqual(globalThis.callArgs(action), [[selectedPath]]);
       assert.equal(workspaceOpen.mock.callCount(), 0);
       assert.deepEqual(lumine.workspace.getPaneItems(), []);
       assert.equal(lumine.application.openWindow.mock.callCount(), 0);
@@ -295,19 +283,13 @@ describe("code-format observed file opening gestures", () => {
 
     first.dispose();
     assert.equal((await click({ ctrlKey: true, altKey: true })).status, "success");
-    assert.deepEqual(
-      replacement.openExternal.mock.calls.map((call) => call.arguments),
-      [[selectedPath]],
-    );
+    assert.deepEqual(globalThis.callArgs(replacement.openExternal), [[selectedPath]]);
     assert.equal(original.openExternal.mock.callCount(), 0);
 
     latest.dispose();
     await list.show();
     assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
-    assert.deepEqual(
-      original.showInFolder.mock.calls.map((call) => call.arguments),
-      [[selectedPath]],
-    );
+    assert.deepEqual(globalThis.callArgs(original.showInFolder), [[selectedPath]]);
     assert.equal(replacement.showInFolder.mock.callCount(), 0);
 
     second.dispose();
@@ -329,14 +311,8 @@ describe("code-format observed file opening gestures", () => {
     leases.add(external.registerHandler({ priority: 1, openExternal }));
 
     assert.equal((await click({ ctrlKey: true, altKey: true })).status, "success");
-    assert.deepEqual(
-      openExternal.mock.calls.map((call) => call.arguments),
-      [[selectedPath]],
-    );
-    assert.deepEqual(
-      lumine.shell.openPath.mock.calls.map((call) => call.arguments),
-      [[selectedPath]],
-    );
+    assert.deepEqual(globalThis.callArgs(openExternal), [[selectedPath]]);
+    assert.deepEqual(globalThis.callArgs(lumine.shell.openPath), [[selectedPath]]);
   });
 
   it("retains native error state and the picker when a system action fails", async () => {

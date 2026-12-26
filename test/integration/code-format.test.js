@@ -6,16 +6,6 @@ const path = require("path");
 
 const packageRoot = path.resolve(__dirname, "../..");
 
-async function until(predicate, description = "condition", timeout = 8000) {
-  const start = Date.now();
-  while (!predicate()) {
-    if (Date.now() - start > timeout) {
-      throw new Error(`Timed out waiting for ${description}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 describe("code-format", () => {
   let mainModule;
   let tempDir;
@@ -211,20 +201,22 @@ describe("code-format", () => {
 
     it("discards stale edits without formatting the user's newer text", async () => {
       let calls = 0;
-      const resolvers = [];
+      const started = Promise.withResolvers();
+      const edits = Promise.withResolvers();
       addProvider("consumeCodeFormatFile", {
         formatEntireFile: () => {
           calls++;
-          return new Promise((resolve) => resolvers.push(resolve));
+          started.resolve();
+          return edits.promise;
         },
       });
       const dispatched = dispatch("code-format:format-code");
-      await until(() => resolvers.length === 1, "first provider call");
+      await started.promise;
 
       // A request belongs to the user's original text; a stale request never
       // starts a new formatting operation against a later edit.
       editor.getBuffer().append("zzz");
-      resolvers[0]([
+      edits.resolve([
         {
           oldRange: [
             [0, 0],
@@ -300,7 +292,12 @@ describe("code-format", () => {
       });
 
       typeEditor.insertText("a");
-      await until(() => typeEditor.getText() === "A", "on-type edits applied");
+      await globalThis.conditionPromise(
+        () => typeEditor.getText() === "A",
+        "on-type edits applied",
+        8000,
+        10,
+      );
       assert.equal(receivedCharacter, "a");
     });
 

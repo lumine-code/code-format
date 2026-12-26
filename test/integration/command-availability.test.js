@@ -29,19 +29,11 @@ describe("Code Format command availability", () => {
       lumine.commands.getCommandState("code-format:toggle-observed", { target: editor.element });
 
     observedFiles.setObserved(__filename, true);
-    assert.ok(
-      invalidate.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, []),
-      ),
-    );
+    globalThis.assertCalledWith(invalidate);
     assert.deepEqual(state(), { type: "checkbox", checked: true });
     invalidate.mock.resetCalls();
     observedFiles.clearObserved();
-    assert.ok(
-      invalidate.mock.calls.some((call) =>
-        require("node:util").isDeepStrictEqual(call.arguments, []),
-      ),
-    );
+    globalThis.assertCalledWith(invalidate);
     assert.deepEqual(state(), { type: "checkbox", checked: false });
   });
   it("uses provider metadata without calling its expensive capability probe", (t) => {
