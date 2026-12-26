@@ -5,14 +5,6 @@ const os = require("os");
 const path = require("path");
 const { Range, TextBuffer } = require("lumine");
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((reply) => {
-    resolve = reply;
-  });
-  return { promise, resolve };
-}
-
 describe("format executor ownership and arbitration", () => {
   let editor, main, registrations, tempDir, filePath;
   beforeEach(async () => {
@@ -136,7 +128,7 @@ describe("format executor ownership and arbitration", () => {
     detached.setText("detached source\n");
     const watchSave = t.mock.method(detached.getBuffer(), "onWillSave");
     const watchTyping = t.mock.method(detached.getBuffer(), "onDidStopChanging");
-    const held = deferred();
+    const held = Promise.withResolvers();
     let request;
     const format = t.mock.fn((_editor, current) => {
       if (!request) {
@@ -257,7 +249,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("retires a save decision across a path round trip before any provider runs", async (t) => {
-    const policy = deferred();
+    const policy = Promise.withResolvers();
     main.manager.shouldFormatOnSave = () => policy.promise;
     const formatter = t.mock.fn(() => []);
     register("consumeCodeFormatOnSave", { formatOnSave: formatter });
@@ -270,7 +262,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("does not apply an earlier save decision to the user's new text", async (t) => {
-    const policy = deferred();
+    const policy = Promise.withResolvers();
     main.manager.shouldFormatOnSave = () => policy.promise;
     const formatter = t.mock.fn(() => replacement("old\n"));
     register("consumeCodeFormatOnSave", { formatOnSave: formatter });
@@ -283,7 +275,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("releases a stalled policy within the save deadline", async (t) => {
-    const policy = deferred();
+    const policy = Promise.withResolvers();
     main.manager.shouldFormatOnSave = () => policy.promise;
     editor.setText("save me\n");
     const format = t.mock.method(main.manager, "formatEditor");
@@ -295,7 +287,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("invalidates an eventual response after the save deadline", async () => {
-    const completion = deferred();
+    const completion = Promise.withResolvers();
     let request;
     register("consumeCodeFormatOnSave", {
       formatOnSave: (_editor, value) => {
@@ -427,7 +419,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("cancels the previous operation when a newer request owns the buffer", async () => {
-    const completion = deferred();
+    const completion = Promise.withResolvers();
     let request,
       calls = 0;
     register("consumeCodeFormatFile", {
@@ -451,7 +443,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("keeps a formatter started during cancellation as the new owner", async (t) => {
-    const held = deferred();
+    const held = Promise.withResolvers();
     let firstRequest, reentrant;
     const manager = main.manager;
     const format = t.mock.fn((_editor, request) => {
@@ -482,7 +474,7 @@ describe("format executor ownership and arbitration", () => {
   });
 
   it("does not report a missing formatter when typing cancels a command", async (t) => {
-    const completion = deferred();
+    const completion = Promise.withResolvers();
     let request;
     register("consumeCodeFormatFile", {
       formatEntireFile: (_editor, value) => {
@@ -511,7 +503,7 @@ describe("format executor ownership and arbitration", () => {
   ]) {
     it(`rejects ordinary edit arrays after ${change} changes`, async () => {
       editor.setSelectedBufferRange(new Range([0, 0], [0, 3]));
-      const completion = deferred();
+      const completion = Promise.withResolvers();
       let request;
       const registration = register("consumeCodeFormatFile", {
         formatEntireFile: (_editor, value) => {
