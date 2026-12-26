@@ -1,11 +1,13 @@
-const windowService = require("./helpers/window-service");
-const currentPackageRequire = require("./helpers/current-package-require");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const windowService = require("../helpers/window-service");
+const currentPackageRequire = require("../helpers/current-package-require");
 describe("formatting save status", () => {
   let main, observedFiles;
   beforeEach(async () => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    window.attachToDOM(lumine.workspace.getElement());
     const pack = await lumine.packages.activatePackage("code-format");
     main = pack.mainModule;
     observedFiles = currentPackageRequire(pack)("./lib/observed-files");
@@ -13,38 +15,41 @@ describe("formatting save status", () => {
   afterEach(() => {
     observedFiles.clearObserved();
   });
-  it("constructs optional tiles on demand and disposes the service edge", () => {
+  it("constructs optional tiles on demand and disposes the service edge", (t) => {
     lumine.config.set("code-format.showInStatusBar", true);
     const tiles = [];
     const statusBar = {
       addLeftTile: () => {
-        const tile = { destroy: jasmine.createSpy("left") };
+        const tile = { destroy: t.mock.fn() };
         tiles.push(tile);
         return tile;
       },
       addRightTile: () => {
-        const tile = { destroy: jasmine.createSpy("right") };
+        const tile = { destroy: t.mock.fn() };
         tiles.push(tile);
         return tile;
       },
     };
     const registration = main.consumeStatusBar(windowService(statusBar));
-    expect(tiles.length).toBe(1);
+    assert.equal(tiles.length, 1);
     observedFiles.setObserved(__filename, true);
-    expect(tiles.length).toBe(2);
+    assert.equal(tiles.length, 2);
     registration.dispose();
-    expect(tiles.every((tile) => tile.destroy.calls.count() === 1)).toBe(true);
+    assert.equal(
+      tiles.every((tile) => tile.destroy.mock.callCount() === 1),
+      true,
+    );
   });
-  it("releases an editor observer returned after its synchronous callback retires the view", () => {
+  it("releases an editor observer returned after its synchronous callback retires the view", (t) => {
     const SaveStatus = currentPackageRequire(lumine.packages.getActivePackage("code-format"))(
       "./lib/save-status",
     );
     const container = lumine.workspace.getMainWindow().getEditorContainer();
     const observe = container.observeActiveEmbeddedTextEditor.bind(container);
     const returned = [];
-    spyOn(container, "observeActiveEmbeddedTextEditor").and.callFake((callback) => {
+    t.mock.method(container, "observeActiveEmbeddedTextEditor", (callback) => {
       const subscription = observe(callback);
-      spyOn(subscription, "dispose").and.callThrough();
+      t.mock.method(subscription, "dispose");
       returned.push(subscription);
       return subscription;
     });
@@ -54,25 +59,25 @@ describe("formatting save status", () => {
         this.dispose();
       }
     }
-    const tile = { destroy: jasmine.createSpy("retired tile") };
+    const tile = { destroy: t.mock.fn() };
     lumine.config.set("code-format.showInStatusBar", true);
     const view = new RetiringStatus({ addLeftTile: () => tile }, main.policy, {
       context: { editorContainer: container },
       isCurrent: () => true,
       dispatch() {},
     });
-    expect(returned.length).toBe(1);
-    expect(returned[0].dispose).toHaveBeenCalledTimes(1);
-    expect(tile.destroy).toHaveBeenCalledTimes(1);
+    assert.equal(returned.length, 1);
+    assert.equal(returned[0].dispose.mock.callCount(), 1);
+    assert.equal(tile.destroy.mock.callCount(), 1);
     view.dispose();
-    expect(returned[0].dispose).toHaveBeenCalledTimes(1);
+    assert.equal(returned[0].dispose.mock.callCount(), 1);
   });
-  it("observes and renders the initial editor once and retains its subscriptions on a repeat", async () => {
+  it("observes and renders the initial editor once and retains its subscriptions on a repeat", async (t) => {
     const editor = await lumine.workspace.open();
     lumine.config.set("code-format.showInStatusBar", true);
-    const policy = spyOn(main.policy, "shouldFormat").and.callThrough();
-    const grammar = spyOn(editor, "onDidChangeGrammar").and.callThrough();
-    const path = spyOn(editor, "onDidChangePath").and.callThrough();
+    const policy = t.mock.method(main.policy, "shouldFormat");
+    const grammar = t.mock.method(editor, "onDidChangeGrammar");
+    const path = t.mock.method(editor, "onDidChangePath");
     const statusBar = {
       addLeftTile: () => ({ destroy() {} }),
       addRightTile: () => ({ destroy() {} }),
@@ -82,12 +87,15 @@ describe("formatting save status", () => {
       const view = main.statusConnections.get(statusBar).view;
       view.watchEditor(editor);
       view.watchEditor(editor);
-      expect(policy).toHaveBeenCalledOnceWith(editor);
-      expect(grammar).toHaveBeenCalledTimes(1);
-      expect(path).toHaveBeenCalledTimes(1);
-      expect(view.element.textContent).toBe("Format on Save: Off");
+      assert.deepEqual(
+        policy.mock.calls.map((call) => call.arguments),
+        [[editor]],
+      );
+      assert.equal(grammar.mock.callCount(), 1);
+      assert.equal(path.mock.callCount(), 1);
+      assert.equal(view.element.textContent, "Format on Save: Off");
       observedFiles.setObserved(__filename, true);
-      expect(view.observedView.getElement().textContent).toContain("Formatting (1)");
+      assert.ok(view.observedView.getElement().textContent.includes("Formatting (1)"));
     } finally {
       registration.dispose();
       editor.destroy();
@@ -109,20 +117,20 @@ describe("formatting save status", () => {
         },
       }),
     );
-    expect(item.textContent).toBe("Format on Save: Off");
+    assert.equal(item.textContent, "Format on Save: Off");
     main.policy.toggle(editor);
-    expect(item.textContent).toBe("Format on Save");
+    assert.equal(item.textContent, "Format on Save");
     lumine.config.set("code-format.excludedGlobs", ["*.js"], {
       scopeSelector: `.${editor.getGrammar().scopeName}`,
     });
-    expect(item.textContent).toBe("Format on Save: Off");
+    assert.equal(item.textContent, "Format on Save: Off");
     editor.getBuffer().setPath(__filename.replace(/\.js$/, ".txt"));
-    expect(item.textContent).toBe("Format on Save");
+    assert.equal(item.textContent, "Format on Save");
     registration.dispose();
     editor.destroy();
   });
-  it("shows every action and reads each checkbox independently when the menu opens", async () => {
-    const tooltips = spyOn(lumine.tooltips, "add").and.callThrough();
+  it("shows every action and reads each checkbox independently when the menu opens", async (t) => {
+    const tooltips = t.mock.method(lumine.tooltips, "add");
     const editor = await lumine.workspace.open();
     editor.element.focus();
     editor.getBuffer().setPath(__filename);
@@ -140,35 +148,38 @@ describe("formatting save status", () => {
       }),
     );
     const menu = () => lumine.contextMenu.templateForElement(item);
-    expect(
+    assert.deepEqual(
       menu()
         .filter((entry) => entry.command)
         .map((entry) => entry.command),
-    ).toEqual([
-      "code-format:format-code",
-      "code-format:toggle-format-on-save",
-      "code-format:toggle-observed",
-      "code-format:observed-files",
-      "code-format:list-providers",
-    ]);
-    const options = tooltips.calls.all().find((call) => call.args[0] === item).args[1];
-    expect(options.keyBindingCommand).toBe("code-format:toggle-format-on-save");
-    expect(options.keyBindingTarget()).toBe(editor.getElement());
-    expect(options.html).toBe(false);
-    expect(options.keyBindingExtra).toBeUndefined();
-    expect(options.title()).toBe("Format on save disabled. Toggle for this language.");
+      [
+        "code-format:format-code",
+        "code-format:toggle-format-on-save",
+        "code-format:toggle-observed",
+        "code-format:observed-files",
+        "code-format:list-providers",
+      ],
+    );
+    const options = tooltips.mock.calls.find((call) => call.arguments[0] === item).arguments[1];
+    assert.equal(options.keyBindingCommand, "code-format:toggle-format-on-save");
+    assert.equal(options.keyBindingTarget(), editor.getElement());
+    assert.equal(options.html, false);
+    assert.equal(options.keyBindingExtra, undefined);
+    assert.equal(options.title(), "Format on save disabled. Toggle for this language.");
     observedFiles.setObserved(__filename, true);
     const entries = menu();
-    expect(entries.find((entry) => entry.command === "code-format:toggle-observed").checked).toBe(
+    assert.equal(
+      entries.find((entry) => entry.command === "code-format:toggle-observed").checked,
       true,
     );
-    expect(
+    assert.equal(
       entries.find((entry) => entry.command === "code-format:toggle-format-on-save").checked,
-    ).toBe(false);
+      false,
+    );
     registration.dispose();
     editor.destroy();
   });
-  it("keeps right-click free of side effects and dispatches middle-click formatting", async () => {
+  it("keeps right-click free of side effects and dispatches middle-click formatting", async (t) => {
     const editor = await lumine.workspace.open();
     editor.getBuffer().setPath(__filename);
     lumine.config.set("code-format.showInStatusBar", true);
@@ -181,24 +192,28 @@ describe("formatting save status", () => {
       windowService({ addLeftTile: addTile, addRightTile: addTile }),
     );
     observedFiles.setObserved(__filename, true);
-    const dispatch = spyOn(lumine.commands, "dispatch").and.resolveTo();
+    const dispatch = t.mock.method(lumine.commands, "dispatch", async () => {});
     for (const item of items) {
       item.remove();
       item.dispatchEvent(new MouseEvent("mousedown", { button: 2, bubbles: true }));
       const event = new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true });
       item.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(false);
+      assert.equal(event.defaultPrevented, false);
     }
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(observedFiles.isObserved(__filename)).toBe(true);
+    assert.equal(dispatch.mock.callCount(), 0);
+    assert.equal(observedFiles.isObserved(__filename), true);
     items[0].dispatchEvent(new MouseEvent("mousedown", { button: 1, bubbles: true }));
-    expect(dispatch).toHaveBeenCalledOnceWith(editor.element, "code-format:format-code");
-    expect(
+    assert.deepEqual(
+      dispatch.mock.calls.map((call) => call.arguments),
+      [[editor.element, "code-format:format-code"]],
+    );
+    assert.deepEqual(
       lumine.contextMenu
         .templateForElement(items[1])
         .filter((entry) => entry.command)
         .map((entry) => entry.command),
-    ).toEqual(["code-format:observed-files", "code-format:clear-all-observed-files"]);
+      ["code-format:observed-files", "code-format:clear-all-observed-files"],
+    );
     registration.dispose();
     editor.destroy();
   });

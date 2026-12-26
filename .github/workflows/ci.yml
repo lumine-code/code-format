@@ -36,7 +36,7 @@ jobs:
         run: npm pack --dry-run
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build; the specs exercise
+    # Run the editor integration tests inside a real Lumine build; the specs exercise
     # the editor runtime (text editors, modal panels, and command dispatch).
     name: Lumine integration specs on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -48,8 +48,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      LUMINE_JASMINE_REPORTER: list
     steps:
       - uses: actions/checkout@v7
         with:
@@ -88,7 +86,7 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../code-format --home "$RUNNER_TEMP/code-format-home" --github-env "$GITHUB_ENV"
-      - name: Run the Jasmine spec suite
+      - name: Run the editor integration tests
         working-directory: lumine
         timeout-minutes: 20
         run: |
@@ -98,7 +96,7 @@ jobs:
           export TMPDIR="$TEMP"
           mkdir -p "$LUMINE_HOME" "$TEMP"
           if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run --auto-servernum npm start -- --test ../code-format/spec
+            xvfb-run --auto-servernum node script/test-renderer.js ../code-format/test/integration
           else
-            npm start -- --test ../code-format/spec
+            node script/test-renderer.js ../code-format/test/integration
           fi

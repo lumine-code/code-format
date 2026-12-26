@@ -1,13 +1,15 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const os = require("os");
 const { Icon } = require("lumine");
-const currentPackageRequire = require("./helpers/current-package-require");
+const currentPackageRequire = require("../helpers/current-package-require");
 
 describe("code-format item actions", () => {
   let observedList, list, iconRegistration, observedFiles, ObservedFilesList;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    window.attachToDOM(lumine.views.getView(lumine.workspace));
     const pack = await lumine.packages.activatePackage("code-format");
     const requireCurrent = currentPackageRequire(pack);
     observedFiles = requireCurrent("./lib/observed-files");
@@ -30,7 +32,7 @@ describe("code-format item actions", () => {
     const renderedList = new ObservedFilesList();
     await renderedList.update();
     const line = renderedList.selectList.getElement().querySelector(".primary-line");
-    expect(line).toHaveClass("icon-file-text");
+    assert.ok(line.classList.contains("icon-file-text"));
 
     iconRegistration = lumine.icons.addProvider(
       {
@@ -45,7 +47,7 @@ describe("code-format item actions", () => {
       },
       { priority: 100 },
     );
-    expect(line).toHaveClass("icon-flame");
+    assert.ok(line.classList.contains("icon-flame"));
     await renderedList.destroy();
   });
 
@@ -57,45 +59,51 @@ describe("code-format item actions", () => {
     const actions = list.getAvailableActions();
     const byCommand = new Map(actions.map((action) => [action.command, action]));
 
-    expect(actions.map((action) => action.command)).toEqual([
-      "code-format:open-selected-file",
-      "code-format:open",
-      "code-format:open-external",
-      "code-format:show-in-folder",
-      "code-format:unobserve-selected-file",
-      "code-format:clear-all-observed-files",
-      "select-list:toggle-keep-open",
-    ]);
+    assert.deepEqual(
+      actions.map((action) => action.command),
+      [
+        "code-format:open-selected-file",
+        "code-format:open",
+        "code-format:open-external",
+        "code-format:show-in-folder",
+        "code-format:unobserve-selected-file",
+        "code-format:clear-all-observed-files",
+        "select-list:toggle-keep-open",
+      ],
+    );
 
     const open = byCommand.get("code-format:open-selected-file");
-    expect(open.name).toBe("Open Selected File");
-    expect(open.description).toBe(
+    assert.equal(open.name, "Open Selected File");
+    assert.equal(
+      open.description,
       "Open the selected observed file, reusing its pane if it is already open.",
     );
-    expect(open.primary).toBe(true);
-    expect(open.context).toBe("item");
+    assert.equal(open.primary, true);
+    assert.equal(open.context, "item");
 
     const unobserve = byCommand.get("code-format:unobserve-selected-file");
-    expect(unobserve.name).toBe("Unobserve Selected File");
-    expect(unobserve.description).toBe(
+    assert.equal(unobserve.name, "Unobserve Selected File");
+    assert.equal(
+      unobserve.description,
       "Stop formatting the selected file on save and drop it from this list.",
     );
-    expect(unobserve.keystrokes).toEqual([process.platform === "darwin" ? "cmd-d" : "ctrl-d"]);
+    assert.deepEqual(unobserve.keystrokes, [process.platform === "darwin" ? "cmd-d" : "ctrl-d"]);
     // Resolve at the query editor: an ancestor binding loses to select-word.
-    expect(
+    assert.equal(
       lumine.keymaps.findKeyBindings({
         target: list.getQueryEditor().getElement(),
         keystrokes: unobserve.keystrokes[0],
       })[0]?.command,
-    ).toBe("code-format:unobserve-selected-file");
-    expect(unobserve.context).toBe("item");
+      "code-format:unobserve-selected-file",
+    );
+    assert.equal(unobserve.context, "item");
 
     const clear = byCommand.get("code-format:clear-all-observed-files");
-    expect(clear.description).toBe("Stop formatting every file that was set to format on save.");
-    expect(clear.keystrokes).toEqual([]);
-    expect(clear.context).toBe("dialog");
-    expect(clear.tone).toBe("danger");
-    expect(list.getItemId({ filePath })).toBe(filePath);
+    assert.equal(clear.description, "Stop formatting every file that was set to format on save.");
+    assert.deepEqual(clear.keystrokes, []);
+    assert.equal(clear.context, "dialog");
+    assert.equal(clear.tone, "danger");
+    assert.equal(list.getItemId({ filePath }), filePath);
   });
 
   it("keeps list actions without a selection and hides Clear All when the source is empty", async () => {
@@ -104,16 +112,17 @@ describe("code-format item actions", () => {
     await observedList.update();
     list.setItems([]);
 
-    expect(list.getAvailableActions().map((action) => action.command)).toEqual([
-      "code-format:clear-all-observed-files",
-      "select-list:toggle-keep-open",
-    ]);
+    assert.deepEqual(
+      list.getAvailableActions().map((action) => action.command),
+      ["code-format:clear-all-observed-files", "select-list:toggle-keep-open"],
+    );
 
     observedFiles.clearObserved();
     await observedList.update();
-    expect(list.getAvailableActions().map(({ command }) => command)).toEqual([
-      "select-list:toggle-keep-open",
-    ]);
+    assert.deepEqual(
+      list.getAvailableActions().map(({ command }) => command),
+      ["select-list:toggle-keep-open"],
+    );
   });
 
   for (const keepOpen of [false, true]) {
@@ -124,9 +133,9 @@ describe("code-format item actions", () => {
 
       await list.runAction("code-format:unobserve-selected-file");
 
-      expect(observedFiles.getObservedCount()).toBe(0);
-      expect(list.getItems()).toEqual([]);
-      expect(observedList.selectListHost.isVisible()).toBe(keepOpen);
+      assert.equal(observedFiles.getObservedCount(), 0);
+      assert.deepEqual(list.getItems(), []);
+      assert.equal(observedList.selectListHost.isVisible(), keepOpen);
     });
   }
 
@@ -140,12 +149,12 @@ describe("code-format item actions", () => {
 
     await observedList.selectListHost.showActions();
 
-    expect(lumine.workspace.getModalTrail()).toEqual(["Observed Files", "Actions"]);
+    assert.deepEqual(lumine.workspace.getModalTrail(), ["Observed Files", "Actions"]);
 
     lumine.workspace.popModal();
     await list.runAction("code-format:unobserve-selected-file");
 
-    expect(observedFiles.getObservedCount()).toBe(1);
-    expect(observedList.selectListHost.isVisible()).toBeTruthy();
+    assert.equal(observedFiles.getObservedCount(), 1);
+    assert.ok(observedList.selectListHost.isVisible());
   });
 });

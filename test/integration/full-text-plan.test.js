@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { Point, Range } = require("lumine");
 
@@ -6,10 +8,10 @@ describe("validated complete format plans", () => {
   beforeEach(async () => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.useRealClock();
-    main = (await lumine.packages.activatePackage(path.resolve(__dirname, ".."))).mainModule;
+
+    main = (await lumine.packages.activatePackage(path.resolve(__dirname, "../.."))).mainModule;
     // Reacquire the helper from the package generation activated for this test.
-    ({ applyEdits } = require("../lib/apply-edits"));
+    ({ applyEdits } = require("../../lib/apply-edits"));
     editor = await lumine.workspace.open();
     registrations = [];
   });
@@ -24,23 +26,25 @@ describe("validated complete format plans", () => {
     isCurrent: () => editor.getText() === source,
   });
 
-  it("validates a complete string plan without flattening the original source", () => {
+  it("validates a complete string plan without flattening the original source", (t) => {
     editor.setText("alpha\nbeta\n");
-    const read = spyOn(editor.getBuffer(), "getText").and.throwError("original string read");
+    const read = t.mock.method(editor.getBuffer(), "getText", () => {
+      throw new Error("original string read");
+    });
     const result = applyEdits(editor, {
       text: "ALPHA\nbeta\n",
       edits: [{ oldRange: new Range([0, 0], [0, 5]), newText: "ALPHA" }],
       isCurrent: () => true,
     });
-    expect(result).toBeTrue();
-    expect(read).not.toHaveBeenCalled();
-    read.and.callThrough();
-    expect(editor.getText()).toBe("ALPHA\nbeta\n");
+    assert.equal(result, true);
+    assert.equal(read.mock.callCount(), 0);
+    read.mock.restore();
+    assert.equal(editor.getText(), "ALPHA\nbeta\n");
     editor.undo();
-    expect(editor.getText()).toBe("alpha\nbeta\n");
+    assert.equal(editor.getText(), "alpha\nbeta\n");
   });
 
-  it("updates layout once for sparse edits and complete plans while preserving undo", () => {
+  it("updates layout once for sparse edits and complete plans while preserving undo", (t) => {
     const source = "foo bar baz\n".repeat(100);
     const text = "longer  baz\n".repeat(100);
     const edits = Array.from({ length: 100 }, (_, row) => [
@@ -59,7 +63,7 @@ describe("validated complete format plans", () => {
         newText: "",
       },
     ]).flat();
-    const layout = spyOn(editor.getBuffer(), "updateDisplayLayersForChange").and.callThrough();
+    const layout = t.mock.method(editor.getBuffer(), "updateDisplayLayersForChange");
     for (const completePlan of [false, true]) {
       editor.setText(source);
       editor.getBuffer().clearUndoStack();
@@ -70,22 +74,23 @@ describe("validated complete format plans", () => {
         ],
         { invalidate: "never" },
       );
-      layout.calls.reset();
-      expect(
+      layout.mock.resetCalls();
+      assert.equal(
         applyEdits(editor, completePlan ? { text, edits, isCurrent: () => true } : edits),
-      ).toBe(true);
-      expect(editor.getText()).toBe(text);
-      expect(layout.calls.count()).toBe(1);
-      if (!completePlan) expect(editor.getBuffer().getTextInRange(marker.getRange())).toBe("baz");
+        true,
+      );
+      assert.equal(editor.getText(), text);
+      assert.equal(layout.mock.callCount(), 1);
+      if (!completePlan) assert.equal(editor.getBuffer().getTextInRange(marker.getRange()), "baz");
       editor.undo();
-      expect(editor.getText()).toBe(source);
+      assert.equal(editor.getText(), source);
       editor.redo();
-      expect(editor.getText()).toBe(text);
+      assert.equal(editor.getText(), text);
       marker.destroy();
     }
   });
 
-  it("batches multiline edits and preserves CRLF, gap markers and one-step undo", () => {
+  it("batches multiline edits and preserves CRLF, gap markers and one-step undo", (t) => {
     const source = "foo();\r\nbar();\r\ngap();\r\n".repeat(100);
     editor.setText(source);
     editor.getBuffer().clearUndoStack();
@@ -96,8 +101,8 @@ describe("validated complete format plans", () => {
       ],
       { invalidate: "never" },
     );
-    const layout = spyOn(editor.getBuffer(), "updateDisplayLayersForChange").and.callThrough();
-    expect(
+    const layout = t.mock.method(editor.getBuffer(), "updateDisplayLayersForChange");
+    assert.equal(
       applyEdits(
         editor,
         Array.from({ length: 100 }, (_, i) => ({
@@ -108,18 +113,19 @@ describe("validated complete format plans", () => {
           newText: "first();\nsecond();\nthird();",
         })),
       ),
-    ).toBe(true);
-    expect(editor.getText()).toBe("first();\r\nsecond();\r\nthird();\r\ngap();\r\n".repeat(100));
-    expect(editor.getBuffer().getTextInRange(marker.getRange())).toBe("gap();");
-    expect(layout.calls.count()).toBe(1);
+      true,
+    );
+    assert.equal(editor.getText(), "first();\r\nsecond();\r\nthird();\r\ngap();\r\n".repeat(100));
+    assert.equal(editor.getBuffer().getTextInRange(marker.getRange()), "gap();");
+    assert.equal(layout.mock.callCount(), 1);
     editor.undo();
-    expect(editor.getText()).toBe(source);
-    expect(marker.getRange().serialize()).toEqual([
+    assert.equal(editor.getText(), source);
+    assert.deepEqual(marker.getRange().serialize(), [
       [152, 0],
       [152, 6],
     ]);
     editor.redo();
-    expect(editor.getBuffer().getTextInRange(marker.getRange())).toBe("gap();");
+    assert.equal(editor.getBuffer().getTextInRange(marker.getRange()), "gap();");
     marker.destroy();
   });
 
@@ -130,7 +136,7 @@ describe("validated complete format plans", () => {
       [0, 7],
     ]);
     editor.setReadOnly(true);
-    expect(
+    assert.equal(
       applyEdits(editor, [
         {
           oldRange: [
@@ -140,8 +146,9 @@ describe("validated complete format plans", () => {
           newText: "longer",
         },
       ]),
-    ).toBe(false);
-    expect(
+      false,
+    );
+    assert.equal(
       applyEdits(editor, {
         text: "longer bar",
         edits: [
@@ -155,16 +162,17 @@ describe("validated complete format plans", () => {
         ],
         isCurrent: () => true,
       }),
-    ).toBe(false);
-    expect(editor.getText()).toBe("foo bar");
-    expect(editor.getSelectedText()).toBe("bar");
+      false,
+    );
+    assert.equal(editor.getText(), "foo bar");
+    assert.equal(editor.getSelectedText(), "bar");
   });
 
-  it("validates sparse edits through a snapshot without flattening the source", () => {
+  it("validates sparse edits through a snapshot without flattening the source", (t) => {
     editor.setText("const value = '😀';\n".repeat(1000));
     const buffer = editor.getBuffer();
-    const read = spyOn(buffer, "getText").and.callThrough();
-    expect(
+    const read = t.mock.method(buffer, "getText");
+    assert.equal(
       applyEdits(editor, [
         {
           oldRange: [
@@ -174,9 +182,10 @@ describe("validated complete format plans", () => {
           newText: "answer",
         },
       ]),
-    ).toBe(true);
-    expect(read).not.toHaveBeenCalled();
-    expect(buffer.lineForRow(0)).toBe("const answer = '😀';");
+      true,
+    );
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(buffer.lineForRow(0), "const answer = '😀';");
   });
   const registerFile = (provider) => {
     registrations.push(
@@ -184,7 +193,7 @@ describe("validated complete format plans", () => {
     );
   };
 
-  it("applies 1000 edits with one replacement and one undo step", async () => {
+  it("applies 1000 edits with one replacement and one undo step", async (t) => {
     const source = Array.from(
       { length: 1000 },
       (_, index) => `#%% ${index}\nvalue_${index}=1\n`,
@@ -193,17 +202,17 @@ describe("validated complete format plans", () => {
     editor.setText(source);
     editor.getBuffer().clearUndoStack();
     const result = plan(source, target);
-    const replace = spyOn(editor, "setText").and.callThrough();
-    const individual = spyOn(editor.getBuffer(), "setTextInRange").and.callThrough();
+    const replace = t.mock.method(editor, "setText");
+    const individual = t.mock.method(editor.getBuffer(), "setTextInRange");
     registerFile({ formatEntireFile: () => result });
     await main.manager.formatEditor(editor, { range: editor.getBuffer().getRange() });
-    expect(replace).toHaveBeenCalledTimes(1);
-    expect(individual).toHaveBeenCalledTimes(1);
-    expect(editor.getText()).toBe(target);
+    assert.equal(replace.mock.callCount(), 1);
+    assert.equal(individual.mock.callCount(), 1);
+    assert.equal(editor.getText(), target);
     editor.undo();
-    expect(editor.getText()).toBe(source);
+    assert.equal(editor.getText(), source);
     editor.redo();
-    expect(editor.getText()).toBe(target);
+    assert.equal(editor.getText(), target);
   });
 
   it("derives target ranges independently and preserves reversed multiple selections and CRLF", () => {
@@ -219,16 +228,16 @@ describe("validated complete format plans", () => {
       edit.newRange = new Range([99, 99], [100, 100]);
     });
     applyEdits(editor, result);
-    expect(editor.getSelections().map((selection) => selection.getText())).toEqual([
-      "#%% Title",
-      "chosen ",
-    ]);
-    expect(editor.getSelections()[1].isReversed()).toBe(true);
+    assert.deepEqual(
+      editor.getSelections().map((selection) => selection.getText()),
+      ["#%% Title", "chosen "],
+    );
+    assert.equal(editor.getSelections()[1].isReversed(), true);
     editor.undo();
-    expect(editor.getText()).toBe(source);
-    expect(editor.getSelectedBufferRanges()).toEqual(original);
+    assert.equal(editor.getText(), source);
+    assert.deepEqual(editor.getSelectedBufferRanges(), original);
     editor.redo();
-    expect(editor.getText()).toBe(target);
+    assert.equal(editor.getText(), target);
   });
 
   it("maps insertion and replacement-end endpoints without moving selections backward", () => {
@@ -248,9 +257,9 @@ describe("validated complete format plans", () => {
         ],
         isCurrent: () => true,
       });
-      expect(editor.getSelectedBufferRange()).toEqual(new Range([0, 2], [0, 4]));
-      expect(editor.getSelectedText()).toBe("bc");
-      expect(editor.getSelections()[0].isReversed()).toBe(reversed);
+      assert.deepEqual(editor.getSelectedBufferRange(), new Range([0, 2], [0, 4]));
+      assert.equal(editor.getSelectedText(), "bc");
+      assert.equal(editor.getSelections()[0].isReversed(), reversed);
       editor.setText("abc");
       editor.setSelectedBufferRange(new Range([0, 1], [0, 2]), { reversed });
       applyEdits(editor, {
@@ -266,9 +275,9 @@ describe("validated complete format plans", () => {
         ],
         isCurrent: () => true,
       });
-      expect(editor.getSelectedBufferRange()).toEqual(new Range([0, 2], [0, 3]));
-      expect(editor.getSelectedText()).toBe("b");
-      expect(editor.getSelections()[0].isReversed()).toBe(reversed);
+      assert.deepEqual(editor.getSelectedBufferRange(), new Range([0, 2], [0, 3]));
+      assert.equal(editor.getSelectedText(), "b");
+      assert.equal(editor.getSelections()[0].isReversed(), reversed);
     }
   });
 
@@ -278,12 +287,12 @@ describe("validated complete format plans", () => {
     editor.setText(source);
     editor.setSelectedBufferRange(new Range([0, 4], [0, 5]));
     applyEdits(editor, plan(source, target));
-    expect(editor.getText()).toBe(target);
-    expect(editor.getSelectedBufferRange()).toEqual(new Range([0, 6], [0, 8]));
-    expect(editor.getSelectedText()).toBe("y ");
+    assert.equal(editor.getText(), target);
+    assert.deepEqual(editor.getSelectedBufferRange(), new Range([0, 6], [0, 8]));
+    assert.equal(editor.getSelectedText(), "y ");
   });
 
-  it("rejects overlap, invalid coordinates, surrogate boundaries and inconsistent target text atomically", () => {
+  it("rejects overlap, invalid coordinates, surrogate boundaries and inconsistent target text atomically", (t) => {
     const source = "value=1\nemoji='😀'\n";
     editor.setText(source);
     editor.getBuffer().clearUndoStack();
@@ -350,26 +359,26 @@ describe("validated complete format plans", () => {
         },
       ],
     ];
-    const replace = spyOn(editor, "setText").and.callThrough();
+    const replace = t.mock.method(editor, "setText");
     for (const edits of cases)
       applyEdits(editor, { text: "invalid", edits, isCurrent: () => true });
-    expect(replace).not.toHaveBeenCalled();
-    expect(editor.getText()).toBe(source);
-    expect(editor.getBuffer().undo()).toBe(false);
+    assert.equal(replace.mock.callCount(), 0);
+    assert.equal(editor.getText(), source);
+    assert.equal(editor.getBuffer().undo(), false);
   });
 
-  it("does not apply a no-op or a plan whose final current callback refuses", () => {
+  it("does not apply a no-op or a plan whose final current callback refuses", (t) => {
     const source = "value=1\n";
     editor.setText(source);
-    const replace = spyOn(editor, "setText").and.callThrough();
+    const replace = t.mock.method(editor, "setText");
     applyEdits(editor, plan(source, source));
     const result = plan(source, "value = 1\n");
     let calls = 0;
     result.isCurrent = () => ++calls < 3;
     applyEdits(editor, result);
-    expect(calls).toBe(3);
-    expect(replace).not.toHaveBeenCalled();
-    expect(editor.getText()).toBe(source);
+    assert.equal(calls, 3);
+    assert.equal(replace.mock.callCount(), 0);
+    assert.equal(editor.getText(), source);
   });
 
   for (const change of [
@@ -381,7 +390,7 @@ describe("validated complete format plans", () => {
     "destroy",
     "revision",
   ]) {
-    it(`discards a completed plan after ${change} changes during its request`, async () => {
+    it(`discards a completed plan after ${change} changes during its request`, async (t) => {
       const source = "value=1\n";
       editor.setText(source);
       editor.setSelectedBufferRange(new Range([0, 0], [0, 3]));
@@ -396,7 +405,7 @@ describe("validated complete format plans", () => {
       registerFile({ formatEntireFile: () => completion });
       const pending = main.manager.formatEditor(editor, { range: editor.getBuffer().getRange() });
       if (change === "revision") editor.setText("changed source\n");
-      const replace = spyOn(editor, "setText").and.callThrough();
+      const replace = t.mock.method(editor, "setText");
       if (change === "path") editor.getBuffer().setPath(path.join(__dirname, "renamed.txt"));
       if (change === "selection") editor.setCursorBufferPosition(new Point(0, 1));
       if (change === "reverse")
@@ -406,9 +415,9 @@ describe("validated complete format plans", () => {
       if (change === "destroy") editor.destroy();
       resolve(result);
       await pending;
-      expect(replace).not.toHaveBeenCalled();
+      assert.equal(replace.mock.callCount(), 0);
       if (change !== "destroy")
-        expect(editor.getText()).toBe(change === "revision" ? "changed source\n" : source);
+        assert.equal(editor.getText(), change === "revision" ? "changed source\n" : source);
     });
   }
 
@@ -422,6 +431,6 @@ describe("validated complete format plans", () => {
       }),
     );
     await main.manager.formatEditor(editor, { range: new Range([0, 0], [0, 3]) });
-    expect(editor.getText()).toBe("value = 1\n");
+    assert.equal(editor.getText(), "value = 1\n");
   });
 });

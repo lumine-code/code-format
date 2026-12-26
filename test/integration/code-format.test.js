@@ -1,10 +1,11 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const packageRoot = path.join(__dirname, "..");
+const packageRoot = path.resolve(__dirname, "../..");
 
-// Polls a real-clock condition; requires jasmine.useRealClock().
 async function until(predicate, description = "condition", timeout = 8000) {
   const start = Date.now();
   while (!predicate()) {
@@ -26,8 +27,8 @@ describe("code-format", () => {
   beforeEach(async () => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+
+    window.attachToDOM(lumine.views.getView(lumine.workspace));
     lumine.notifications.clear();
 
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "code-format-spec-"));
@@ -36,7 +37,7 @@ describe("code-format", () => {
 
     const pack = await lumine.packages.activatePackage(packageRoot);
     mainModule = pack.mainModule;
-    saveTimeout = require("../lib/code-format-manager").SAVE_TIMEOUT;
+    saveTimeout = require("../../lib/code-format-manager").SAVE_TIMEOUT;
     editor = await lumine.workspace.open(filePath);
     disposables = [];
   });
@@ -89,7 +90,7 @@ describe("code-format", () => {
       const scrollTop = component.pixelPositionAfterBlocksForRow(row) + 2.5;
       element.setScrollTop(scrollTop);
       component.updateSync();
-      expect(element.getScrollTop()).toBe(scrollTop);
+      assert.equal(element.getScrollTop(), scrollTop);
 
       if (reason === "save") {
         lumine.config.set("code-format.formatOnSave", true, { scopeSelector: `.${scopeName()}` });
@@ -99,9 +100,9 @@ describe("code-format", () => {
       }
       component.updateSync();
 
-      expect(editor.getText()).toBe(text);
-      expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
-      expect(element.getScrollTop()).toBe(scrollTop);
+      assert.equal(editor.getText(), text);
+      assert.deepEqual(editor.getCursorBufferPosition().toArray(), [0, 0]);
+      assert.equal(element.getScrollTop(), scrollTop);
     });
   }
 
@@ -127,7 +128,7 @@ describe("code-format", () => {
           ]),
       });
       await editor.save();
-      expect(editor.getText()).toBe("def\n");
+      assert.equal(editor.getText(), "def\n");
     });
   });
 
@@ -155,9 +156,9 @@ describe("code-format", () => {
           ]),
       });
       await dispatch("code-format:format-code");
-      expect(editor.getText()).toBe("XYbZ\n");
+      assert.equal(editor.getText(), "XYbZ\n");
       editor.undo();
-      expect(editor.getText()).toBe("abc\n");
+      assert.equal(editor.getText(), "abc\n");
     });
 
     it("formats only the selection through a range provider", async () => {
@@ -179,18 +180,19 @@ describe("code-format", () => {
         [0, 7],
       ]);
       await dispatch("code-format:format-code");
-      expect(
+      assert.equal(
         receivedRange.isEqual([
           [0, 4],
           [0, 7],
         ]),
-      ).toBe(true);
-      expect(editor.getText()).toBe("aaa BBB ccc\n");
+        true,
+      );
+      assert.equal(editor.getText(), "aaa BBB ccc\n");
     });
 
-    it("runs only the highest-priority provider by default", async () => {
-      const low = jasmine.createSpy("low").and.resolveTo([]);
-      const high = jasmine.createSpy("high").and.resolveTo([
+    it("runs only the highest-priority provider by default", async (t) => {
+      const low = t.mock.fn(async () => []);
+      const high = t.mock.fn(async () => [
         {
           oldRange: [
             [0, 0],
@@ -202,9 +204,9 @@ describe("code-format", () => {
       addProvider("consumeCodeFormatFile", { priority: 1, formatEntireFile: low });
       addProvider("consumeCodeFormatFile", { priority: 2, formatEntireFile: high });
       await dispatch("code-format:format-code");
-      expect(high).toHaveBeenCalled();
-      expect(low).not.toHaveBeenCalled();
-      expect(editor.getText()).toBe("def\n");
+      assert.ok(high.mock.callCount() > 0);
+      assert.equal(low.mock.callCount(), 0);
+      assert.equal(editor.getText(), "def\n");
     });
 
     it("discards stale edits without formatting the user's newer text", async () => {
@@ -232,9 +234,9 @@ describe("code-format", () => {
         },
       ]);
       await dispatched;
-      expect(calls).toBe(1);
-      expect(editor.getText()).not.toContain("def");
-      expect(editor.getText()).toContain("zzz");
+      assert.equal(calls, 1);
+      assert.ok(!editor.getText().includes("def"));
+      assert.ok(editor.getText().includes("zzz"));
     });
   });
 
@@ -242,7 +244,7 @@ describe("code-format", () => {
     it("applies on-save edits before the buffer hits the disk, per-language scoped", async () => {
       // Enabled only for this grammar; the global default stays off.
       lumine.config.set("code-format.formatOnSave", true, { scopeSelector: `.${scopeName()}` });
-      expect(lumine.config.get("code-format.formatOnSave")).toBe(false);
+      assert.equal(lumine.config.get("code-format.formatOnSave"), false);
       addProvider("consumeCodeFormatOnSave", {
         formatOnSave: () =>
           Promise.resolve([
@@ -256,8 +258,8 @@ describe("code-format", () => {
           ]),
       });
       await editor.save();
-      expect(editor.getText()).toBe("def\n");
-      expect(fs.readFileSync(filePath, "utf8")).toBe("def\n");
+      assert.equal(editor.getText(), "def\n");
+      assert.equal(fs.readFileSync(filePath, "utf8"), "def\n");
     });
 
     it("lets the save proceed unformatted when the provider misses the timeout", async () => {
@@ -267,9 +269,9 @@ describe("code-format", () => {
       });
       const start = Date.now();
       await editor.save();
-      expect(Date.now() - start).toBeGreaterThanOrEqual(saveTimeout - 50);
-      expect(editor.getText()).toBe("abc\n");
-      expect(fs.readFileSync(filePath, "utf8")).toBe("abc\n");
+      assert.ok(Date.now() - start >= saveTimeout - 50);
+      assert.equal(editor.getText(), "abc\n");
+      assert.equal(fs.readFileSync(filePath, "utf8"), "abc\n");
     });
   });
 
@@ -299,20 +301,18 @@ describe("code-format", () => {
 
       typeEditor.insertText("a");
       await until(() => typeEditor.getText() === "A", "on-type edits applied");
-      expect(receivedCharacter).toBe("a");
+      assert.equal(receivedCharacter, "a");
     });
 
-    it("uses a substitute pair classifier only while its service is connected", async () => {
+    it("uses a substitute pair classifier only while its service is connected", async (t) => {
       lumine.config.set("code-format.formatOnType", true, { scopeSelector: `.${scopeName()}` });
       const buffer = editor.getBuffer();
-      const classify = jasmine
-        .createSpy("pair classifier")
-        .and.callFake((source, change) => source === buffer && change.newText === "⟦⟧");
+      const classify = t.mock.fn((source, change) => source === buffer && change.newText === "⟦⟧");
       const lease = lumine.packages.serviceHub.provide("bracket-matcher", "1.0.0", {
         isAutomaticPairInsertion: classify,
       });
       disposables.push(lease);
-      const formatAtPosition = jasmine.createSpy("formatAtPosition").and.returnValue([]);
+      const formatAtPosition = t.mock.fn(() => []);
       addProvider("consumeCodeFormatOnType", { formatAtPosition });
 
       async function insertAndSettle(text) {
@@ -327,22 +327,22 @@ describe("code-format", () => {
       }
 
       await insertAndSettle("abc");
-      expect(classify).toHaveBeenCalledTimes(1);
-      expect(formatAtPosition).not.toHaveBeenCalled();
+      assert.equal(classify.mock.callCount(), 1);
+      assert.equal(formatAtPosition.mock.callCount(), 0);
 
       await insertAndSettle("⟦⟧");
-      expect(classify).toHaveBeenCalledTimes(2);
-      expect(formatAtPosition).toHaveBeenCalledTimes(1);
-      expect(formatAtPosition.calls.mostRecent().args[2]).toBe("⟧");
+      assert.equal(classify.mock.callCount(), 2);
+      assert.equal(formatAtPosition.mock.callCount(), 1);
+      assert.equal(formatAtPosition.mock.calls.at(-1).arguments[2], "⟧");
 
       lease.dispose();
       await insertAndSettle("⟦⟧");
-      expect(classify).toHaveBeenCalledTimes(2);
-      expect(formatAtPosition).toHaveBeenCalledTimes(1);
+      assert.equal(classify.mock.callCount(), 2);
+      assert.equal(formatAtPosition.mock.callCount(), 1);
 
       await insertAndSettle(";");
-      expect(formatAtPosition).toHaveBeenCalledTimes(2);
-      expect(formatAtPosition.calls.mostRecent().args[2]).toBe(";");
+      assert.equal(formatAtPosition.mock.callCount(), 2);
+      assert.equal(formatAtPosition.mock.calls.at(-1).arguments[2], ";");
     });
   });
 });

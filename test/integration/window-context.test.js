@@ -1,10 +1,12 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("format on save window context", () => {
   let provider;
   beforeEach(async () => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+
+    window.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("status-bar");
     await lumine.packages.activatePackage("code-format");
     lumine.config.set("code-format.showInStatusBar", true);
@@ -14,7 +16,7 @@ describe("format on save window context", () => {
     provider = null;
     await lumine.workspace.discardEditorWindows();
   });
-  it("changes the policy for the invoking window's editor instead of another globally active view", async () => {
+  it("changes the policy for the invoking window's editor instead of another globally active view", async (t) => {
     const workspace = lumine.workspace;
     const main = workspace.getMainWindow();
     const editor = await workspace.open();
@@ -22,14 +24,20 @@ describe("format on save window context", () => {
     const other = workspace.buildTextEditor();
     extra.getEditorContainer().getActivePane().activateItem(other, { activatePane: true });
     const module = lumine.packages.getActivePackage("code-format").mainModule;
-    const toggle = spyOn(module.policy, "toggle");
+    const toggle = t.mock.method(module.policy, "toggle", () => {});
     main.getElement().querySelector(".code-format-save-status").click();
-    expect(toggle).toHaveBeenCalledOnceWith(editor);
-    toggle.calls.reset();
+    assert.deepEqual(
+      toggle.mock.calls.map((call) => call.arguments),
+      [[editor]],
+    );
+    toggle.mock.resetCalls();
     extra.getElement().querySelector(".code-format-save-status").click();
-    expect(toggle).toHaveBeenCalledOnceWith(other);
+    assert.deepEqual(
+      toggle.mock.calls.map((call) => call.arguments),
+      [[other]],
+    );
   });
-  it("formats and lists providers for the window selected through its status menu", async () => {
+  it("formats and lists providers for the window selected through its status menu", async (t) => {
     const workspace = lumine.workspace;
     await workspace.open();
     const extra = await workspace.openEditorWindow({ show: false });
@@ -37,14 +45,17 @@ describe("format on save window context", () => {
     extra.getEditorContainer().getActivePane().activateItem(other, { activatePane: true });
     const main = lumine.packages.getActivePackage("code-format").mainModule;
     provider = main.manager.addFileProvider({ canFormat: () => true, formatEntireFile() {} });
-    const format = spyOn(main.manager, "formatEditor").and.resolveTo(true);
-    const resolve = spyOn(main.manager, "resolveEditor").and.callThrough();
+    const format = t.mock.method(main.manager, "formatEditor", async () => true);
+    const resolve = t.mock.method(main.manager, "resolveEditor");
     const tile = extra.getElement().querySelector(".code-format-save-status");
-    expect(lumine.commands.canDispatch(tile, "code-format:format-code")).toBe(false);
+    assert.equal(lumine.commands.canDispatch(tile, "code-format:format-code"), false);
     await lumine.commands.dispatch(other.element, "code-format:format-code");
-    expect(format).toHaveBeenCalledOnceWith(other);
+    assert.deepEqual(
+      format.mock.calls.map((call) => call.arguments),
+      [[other]],
+    );
     await lumine.commands.dispatch(other.element, "code-format:list-providers");
-    expect(resolve.calls.mostRecent().returnValue).toBe(other);
+    assert.equal(resolve.mock.calls.at(-1).result, other);
   });
   it("shows the actual formatting shortcut and policy of the invoking window", async () => {
     const workspace = lumine.workspace;
@@ -63,7 +74,7 @@ describe("format on save window context", () => {
     const main = lumine.packages.getActivePackage("code-format").mainModule;
     lumine.config.set("code-format.formatOnSave", true, { scopeSelector: ".source.json" });
     main.toggleObserved(other);
-    expect(workspace.getActiveTextEditor()).toBe(other);
+    assert.equal(workspace.getActiveTextEditor(), other);
     const ownMenu = lumine.contextMenu.templateForElement(
       mainWindow.getElement().querySelector(".code-format-save-status"),
     );
@@ -72,12 +83,12 @@ describe("format on save window context", () => {
     );
     const command = (items, name) => items.find((item) => item.command === "code-format:" + name);
     const label = process.platform === "darwin" ? "⌘K ⇧C" : "Ctrl+K Shift+C";
-    expect(command(ownMenu, "format-code").keyBindingLabel).toBe(label);
-    expect(command(otherMenu, "format-code").keyBindingLabel).toBe(label);
-    expect(command(ownMenu, "toggle-format-on-save").checked).toBe(false);
-    expect(command(otherMenu, "toggle-format-on-save").checked).toBe(true);
-    expect(command(ownMenu, "toggle-observed").checked).toBe(false);
-    expect(command(otherMenu, "toggle-observed").checked).toBe(true);
+    assert.equal(command(ownMenu, "format-code").keyBindingLabel, label);
+    assert.equal(command(otherMenu, "format-code").keyBindingLabel, label);
+    assert.equal(command(ownMenu, "toggle-format-on-save").checked, false);
+    assert.equal(command(otherMenu, "toggle-format-on-save").checked, true);
+    assert.equal(command(ownMenu, "toggle-observed").checked, false);
+    assert.equal(command(otherMenu, "toggle-observed").checked, true);
     const pdfElement = document.createElement("div");
     pdfElement.tabIndex = -1;
     const item = {
@@ -90,10 +101,10 @@ describe("format on save window context", () => {
     const noEditorMenu = lumine.contextMenu.templateForElement(
       mainWindow.getElement().querySelector(".code-format-save-status"),
     );
-    expect(command(noEditorMenu, "format-code").keyBindingLabel).toBeUndefined();
-    expect(command(noEditorMenu, "format-code").enabled).toBe(false);
-    expect(command(noEditorMenu, "toggle-format-on-save").checked).toBe(false);
-    expect(command(noEditorMenu, "toggle-observed").checked).toBe(false);
+    assert.equal(command(noEditorMenu, "format-code").keyBindingLabel, undefined);
+    assert.equal(command(noEditorMenu, "format-code").enabled, false);
+    assert.equal(command(noEditorMenu, "toggle-format-on-save").checked, false);
+    assert.equal(command(noEditorMenu, "toggle-observed").checked, false);
     await mainWindow.getEditorContainer().getActivePane().destroyItem(item);
   });
   it("shows user-assigned editor shortcuts for actions without default bindings", async () => {
@@ -116,7 +127,7 @@ describe("format on save window context", () => {
       const other = workspace.buildTextEditor();
       extra.getEditorContainer().getActivePane().activateItem(other, { activatePane: true });
       other.getElement().focus();
-      expect(workspace.getActiveTextEditor()).toBe(other);
+      assert.equal(workspace.getActiveTextEditor(), other);
       const menu = (editorWindow) =>
         lumine.contextMenu.templateForElement(
           editorWindow.getElement().querySelector(".code-format-save-status"),
@@ -126,8 +137,8 @@ describe("format on save window context", () => {
       const ownMenu = menu(mainWindow);
       const otherMenu = menu(extra);
       for (const [index, command] of commands.entries()) {
-        expect(row(ownMenu, command).keyBindingLabel).toBe("F" + (9 + index));
-        expect(row(otherMenu, command).keyBindingLabel).toBeUndefined();
+        assert.equal(row(ownMenu, command).keyBindingLabel, "F" + (9 + index));
+        assert.equal(row(otherMenu, command).keyBindingLabel, undefined);
       }
       const element = document.createElement("div");
       element.tabIndex = -1;
@@ -140,13 +151,14 @@ describe("format on save window context", () => {
       pane.activateItem(pdf);
       element.focus();
       const pdfMenu = menu(mainWindow);
-      for (const command of commands) expect(row(pdfMenu, command).keyBindingLabel).toBeUndefined();
+      for (const command of commands)
+        assert.equal(row(pdfMenu, command).keyBindingLabel, undefined);
       await pane.destroyItem(pdf);
     } finally {
       userBindings.dispose();
     }
   });
-  it("formats the embedded editor offered by the active document", async () => {
+  it("formats the embedded editor offered by the active document", async (t) => {
     const workspace = lumine.workspace;
     const editor = workspace.buildTextEditor();
     const element = document.createElement("div");
@@ -159,9 +171,12 @@ describe("format on save window context", () => {
     element.appendChild(editor.element);
     const main = lumine.packages.getActivePackage("code-format").mainModule;
     provider = main.manager.addFileProvider({ canFormat: () => true, formatEntireFile() {} });
-    const format = spyOn(main.manager, "formatEditor").and.resolveTo(true);
+    const format = t.mock.method(main.manager, "formatEditor", async () => true);
     await lumine.commands.dispatch(editor.element, "code-format:format-code");
-    expect(format).toHaveBeenCalledOnceWith(editor);
+    assert.deepEqual(
+      format.mock.calls.map((call) => call.arguments),
+      [[editor]],
+    );
     workspace.getActivePane().destroyItem(item);
     editor.destroy();
   });

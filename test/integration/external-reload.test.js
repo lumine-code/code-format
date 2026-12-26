@@ -1,3 +1,5 @@
+const { mock, describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const { Readable } = require("stream");
 const { TextBuffer } = require("lumine");
 
@@ -11,7 +13,7 @@ describe("On-type formatting across external reloads", () => {
   beforeEach(async () => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.useRealClock();
+
     main = (await lumine.packages.activatePackage("code-format")).mainModule;
     source = {
       text: "abc",
@@ -39,7 +41,7 @@ describe("On-type formatting across external reloads", () => {
   });
 
   function provideFormatter() {
-    const format = jasmine.createSpy("formatAtPosition").and.resolveTo([
+    const format = mock.fn(async () => [
       {
         oldRange: [
           [0, 0],
@@ -73,9 +75,9 @@ describe("On-type formatting across external reloads", () => {
     await stopped;
     await microtasks();
 
-    expect(format).not.toHaveBeenCalled();
-    expect(editor.getText()).toBe("abcd");
-    expect(editor.getFileState()).toBe("unmodified");
+    assert.equal(format.mock.callCount(), 0);
+    assert.equal(editor.getText(), "abcd");
+    assert.equal(editor.getFileState(), "unmodified");
   });
 
   it("formats the next typed character before the reload's idle timer expires", async () => {
@@ -88,11 +90,11 @@ describe("On-type formatting across external reloads", () => {
     const event = await stopped;
     await microtasks();
 
-    expect(event.origin).toBe("mixed");
-    expect(format.calls.count()).toBe(1);
-    expect(format.calls.mostRecent().args[2]).toBe(";");
-    expect(editor.getText()).toBe("Abcd;");
-    expect(source.text).toBe("abcd");
+    assert.equal(event.origin, "mixed");
+    assert.equal(format.mock.callCount(), 1);
+    assert.equal(format.mock.calls.at(-1).arguments[2], ";");
+    assert.equal(editor.getText(), "Abcd;");
+    assert.equal(source.text, "abcd");
   });
 
   it("uses the last typing transaction when several edits follow a reload", async () => {
@@ -106,10 +108,10 @@ describe("On-type formatting across external reloads", () => {
     await stopped;
     await microtasks();
 
-    expect(format.calls.count()).toBe(1);
-    expect(format.calls.mostRecent().args[2]).toBe(";");
-    expect(format.calls.mostRecent().args[1].isEqual([0, 6])).toBe(true);
-    expect(editor.getText()).toBe("Abcde;");
+    assert.equal(format.mock.callCount(), 1);
+    assert.equal(format.mock.calls.at(-1).arguments[2], ";");
+    assert.equal(format.mock.calls.at(-1).arguments[1].isEqual([0, 6]), true);
+    assert.equal(editor.getText(), "Abcde;");
   });
 
   it("uses the last typing transaction during uninterrupted typing", async () => {
@@ -120,9 +122,9 @@ describe("On-type formatting across external reloads", () => {
     await stopped;
     await microtasks();
 
-    expect(format.calls.count()).toBe(1);
-    expect(format.calls.mostRecent().args[2]).toBe(";");
-    expect(editor.getText()).toBe("Abcd;");
+    assert.equal(format.mock.callCount(), 1);
+    assert.equal(format.mock.calls.at(-1).arguments[2], ";");
+    assert.equal(editor.getText(), "Abcd;");
   });
 
   it("does not format an earlier keystroke after a reload replaced it", async () => {
@@ -134,9 +136,9 @@ describe("On-type formatting across external reloads", () => {
     await stopped;
     await microtasks();
 
-    expect(format).not.toHaveBeenCalled();
-    expect(editor.getText()).toBe("abcd");
-    expect(editor.getFileState()).toBe("unmodified");
+    assert.equal(format.mock.callCount(), 0);
+    assert.equal(editor.getText(), "abcd");
+    assert.equal(editor.getFileState(), "unmodified");
   });
 
   it("retires pending typing when a forced reload has no text difference", async () => {
@@ -148,8 +150,8 @@ describe("On-type formatting across external reloads", () => {
     await stopped;
     await microtasks();
 
-    expect(format).not.toHaveBeenCalled();
-    expect(editor.getText()).toBe("abc;");
-    expect(editor.getFileState()).toBe("unmodified");
+    assert.equal(format.mock.callCount(), 0);
+    assert.equal(editor.getText(), "abc;");
+    assert.equal(editor.getFileState(), "unmodified");
   });
 });

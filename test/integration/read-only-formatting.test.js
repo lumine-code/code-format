@@ -1,13 +1,15 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Formatting read-only editors", () => {
   let editor, main, lease;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(lumine.shell, method, () => Promise.resolve());
+    t.mock.method(lumine.application, "openWindow", () => Promise.resolve());
+    window.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("code-format")).mainModule;
     editor = await lumine.workspace.open();
     editor.setText("start");
@@ -36,21 +38,22 @@ describe("Formatting read-only editors", () => {
     },
   ];
 
-  it("preserves a read-only editor when the formatting command is dispatched", async () => {
+  it("preserves a read-only editor when the formatting command is dispatched", async (t) => {
     provide(async () => edits());
     editor.setReadOnly(true);
-    const format = spyOn(main.manager, "formatCommand").and.callThrough();
+    const format = t.mock.method(main.manager, "formatCommand");
     lumine.commands.dispatch(editor.getElement(), "code-format:format-code");
-    expect(lumine.commands.canDispatch(editor.element, "code-format:format-code")).toBe(false);
-    expect(lumine.commands.canDispatch(editor.element, "code-format:list-providers")).toBe(true);
-    expect(
+    assert.equal(lumine.commands.canDispatch(editor.element, "code-format:format-code"), false);
+    assert.equal(lumine.commands.canDispatch(editor.element, "code-format:list-providers"), true);
+    assert.deepEqual(
       lumine.keymaps.findKeyBindings({
         target: editor.element,
         command: "code-format:format-code",
       }),
-    ).toEqual([]);
-    expect(format).not.toHaveBeenCalled();
-    expect(editor.getText()).toBe("start");
+      [],
+    );
+    assert.equal(format.mock.callCount(), 0);
+    assert.equal(editor.getText(), "start");
   });
 
   it("discards an in-flight formatter result when its editor becomes read-only", async () => {
@@ -66,6 +69,6 @@ describe("Formatting read-only editors", () => {
     editor.setReadOnly(true);
     finish(edits());
     await result;
-    expect(editor.getText()).toBe("start");
+    assert.equal(editor.getText(), "start");
   });
 });
